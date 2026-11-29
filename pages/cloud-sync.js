@@ -3,6 +3,7 @@
 (()=>{
 "use strict";
 const shared=new URLSearchParams(location.search).get("shared")==="1";
+if(!shared && new URLSearchParams(location.search).get("gist")!=="1")return;
 const CLEAN=shared?"make-tour-plan:shared:v1:preview:clean":"make-tour-plan:pages:v1:preview:clean",SETTINGS="make-tour-plan:cloud:v1",OWNER="make-tour-plan:cloud:owner:v1";
 const FILE="make-tour-plan-cloud.json",PART="make-tour-plan-part-",FORMAT="make-tour-plan-sync/v1";
 const API="https://api.github.com",SIZE=420000,MAX_PARTS=10,MAX_BYTES=1800000,KDF=310000;

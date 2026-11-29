@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import TravelApp from "../app/travel-app";
 import { backupSchema, type Trip } from "../lib/travel";
+import GoogleAccount from "./google-account";
 import "../app/globals.css";
 
 const container = document.getElementById("root");
@@ -42,4 +43,9 @@ Object.assign(window, { tourWorkspace: {
   validBackup: (value: unknown) => backupSchema.safeParse(value).success,
 } });
 
-if (!shared) renderApp();
+if (!shared) {
+  if (new URLSearchParams(location.search).get("gist") === "1") renderApp();
+  else {
+    root.render(<StrictMode><GoogleAccount /></StrictMode>);
+  }
+}
