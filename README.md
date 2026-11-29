@@ -2,11 +2,11 @@
 
 Ứng dụng tiếng Việt để lên kế hoạch chuyến đi theo từng ngày, từng giờ. Có lịch trình chi tiết, gợi ý địa điểm, ngân sách nhóm, đặt chỗ, checklist và nguồn tham khảo cộng đồng.
 
-**Bản 1.0.0 · GitHub Pages · rà soát ngày 27/11/2026.**
+**Bản 1.0.0 · GitHub Pages · cập nhật ngày 29/11/2026.**
 
 **Mở app:** [Make Tour Plan](https://thanhlampro1012.github.io/Make-Tour-Plan/).
 
-Bản GitHub Pages mở trực tiếp, không cần tài khoản hoặc API key để sử dụng cục bộ. Chuyến đi được lưu tự động trong trình duyệt và có thể bật đồng bộ mã hóa qua GitHub Gist riêng; người khác mở cùng đường dẫn sẽ có dữ liệu riêng trên thiết bị của họ nếu không có quyền kết nối cloud của bạn. Chia sẻ đường dẫn app không chia sẻ lịch cá nhân. Dùng **Sao lưu** để tải JSON và **Nhập dữ liệu** để chuyển sang thiết bị khác hoặc mang lịch từ bản cũ sang. Nên sao lưu trước khi xóa dữ liệu trình duyệt, đổi trình duyệt hoặc dùng cửa sổ riêng tư.
+Chọn **Đăng nhập Google** trên GitHub Pages để tự lưu chuyến đi vào Firebase. Mở cùng tài khoản trên máy tính hoặc điện thoại để tiếp tục chỉnh sửa. Nút **Thêm lịch khách trên máy** cho phép xem tên các chuyến cũ trước khi thêm vào tài khoản. Khi mất mạng, bản nháp ở lại trên thiết bị đang dùng. Trạng thái **Đã lưu theo tài khoản** xuất hiện sau khi Firestore xác nhận. Bạn cũng có thể dùng chế độ khách hoặc tải bản sao JSON.
 
 Kho mã nguồn chứa ứng dụng, danh mục gợi ý, tài liệu, kiểm thử và bản web tĩnh tại `docs/`; không chứa dữ liệu chuyến đi thật, cookie, token hay cơ sở dữ liệu người dùng. Bản [Sites riêng theo tài khoản](https://len-duong-hanh-trinh.workspace-qu-1719.chatgpt.site/) có cơ chế đồng bộ riêng; dữ liệu không tự chuyển giữa hai bản.
 
@@ -15,13 +15,13 @@ Kho mã nguồn chứa ứng dụng, danh mục gợi ý, tài liệu, kiểm th
 
 Bản GitHub Pages hỗ trợ tự động đồng bộ qua một GitHub Gist không liệt kê. Không yêu cầu Firebase hay máy chủ riêng. Bạn vẫn sử dụng app offline theo trình duyệt bình thường nếu chưa bật đồng bộ.
 
-**Cài đặt:** 1) Vào https://github.com/settings/personal-access-tokens/new và tạo fine-grained token với Account permissions: Gists (Read and write), không cấp quyền repository. 2) Trên web chọn nút ☁️ Đồng bộ thiết bị, nhập token và đặt mật khẩu mã hóa riêng dài tối thiểu 12 ký tự. 3) App tạo hoặc tự tìm Gist mã hóa của bạn. Trên điện thoại/máy tính thứ hai cũng nhập token GitHub và cùng mật khẩu, sau đó chọn bản cloud khi app hỏi. Token và mật khẩu không được gửi vào ChatGPT.
+**Cài đặt:** 1) Vào https://github.com/settings/personal-access-tokens/new và tạo fine-grained token với Account permissions: Gists (Read and write), không cấp quyền repository. 2) Trên web chọn **Mở bản Gist cũ**, sau đó chọn nút ☁️ Đồng bộ thiết bị, nhập token và đặt mật khẩu mã hóa riêng dài tối thiểu 12 ký tự. 3) App tạo hoặc tự tìm Gist mã hóa của bạn. Trên điện thoại/máy tính thứ hai cũng nhập token GitHub và cùng mật khẩu, sau đó chọn bản cloud khi app hỏi. Token và mật khẩu không được gửi vào ChatGPT.
 
 **Bảo mật:** Trước khi lưu, dữ liệu chuyến đi được mã hóa trên thiết bị qua AES-256-GCM, khóa dẫn xuất bằng PBKDF2-SHA256, 310.000 lượt với salt ngẫu nhiên. Token GitHub được mã hóa bằng cùng mật khẩu trước khi lưu tại trình duyệt; mật khẩu mã hóa không được ghi vào storage. Mỗi lần mở trang mới cần nhập mật khẩu để mở khóa. Quên mật khẩu nghĩa là không giải mã được bản cloud; nên tiếp tục tải JSON backup. Gist có chế độ secret/unlisted nhưng **không phải private**: bất cứ ai có URL đều xem được nội dung đã mã hóa. Chỉ nên dùng mật khẩu mạnh, không đưa token vào chat, không gửi URL Gist kèm mật khẩu cho người khác.
 
 **Hoạt động:** Khi mở trang và mở khóa, hệ thống theo dõi bản lưu cục bộ mỗi 5 giây và truy vấn GitHub khoảng 40 giây, đồng thời đồng bộ khi quay lại trang hoặc có mạng. Khi cả thiết bị và cloud cùng thay đổi, app sẽ dừng, bắt buộc tải JSON trước khi thay thế bản thiết bị; tùy chọn chọn bản thiết bị ghi lên cloud có bước xác nhận. GitHub Gist không cung cấp khóa giao dịch so sánh-và-ghi tuyệt đối; không nên sửa cùng một chuyến đi trên hai thiết bị cùng lúc khi chúng còn offline. Không có đồng bộ nền khi đóng trang. Giới hạn dữ liệu bản lưu ~1,8 MB theo định dạng app.
 
-**Giới hạn:** Đây là đồng bộ qua GitHub token, **không phải đăng nhập Gmail/Firebase một chạm**. Muốn đăng nhập Google cần tạo dự án Firebase trong tài khoản Google của bạn, cấu hình Google Sign-in, Firestore rules và authorized domains; không tự tạo Firebase bằng Gmail của người dùng chỉ từ repo này. App ChatGPT Sites vẫn có dữ liệu riêng với phiên GitHub Pages và không tự chuyển lịch qua hai hệ thống.
+Chế độ Gist dành cho các kết nối cũ. Để chuyển dữ liệu từ Gist, hãy tải lịch xuống thiết bị bằng chế độ Gist cá nhân rồi mở trang chính, đăng nhập Google và chọn **Thêm lịch khách trên máy**.
 
 
 **Máy dùng chung.** Mở **Đồng bộ thiết bị → Mở phiên trên máy dùng chung** hoặc dùng [liên kết dành cho máy dùng chung](https://thanhlampro1012.github.io/Make-Tour-Plan/?shared=1). Mỗi người nhập token GitHub và mật khẩu mã hóa của mình. Khi mở khóa, ứng dụng tải kho lịch của đúng tài khoản. Tài khoản mới bắt đầu với danh sách trống. Phiên này giữ lịch và thông tin kết nối trong bộ nhớ của tab. Chọn **Đồng bộ ngay** trước khi đăng xuất, nhất là sau khi mất mạng. Đóng tab hoặc tải lại sẽ kết thúc phiên. Tệp JSON do bạn tải xuống vẫn nằm trên thiết bị. Với chế độ cá nhân ở đường dẫn mặc định, trình duyệt vẫn lưu lịch cục bộ và giữ liên kết với chủ tài khoản như trước.
@@ -63,7 +63,7 @@ npm run build:pages
 
 GitHub Settings → Pages: **Deploy from a branch → main → /docs**. Commit cả source lẫn `docs/` sau mỗi lần build. Không cần GitHub Actions cài package hoặc truy cập cơ sở dữ liệu để build lại; Pages xuất bản bộ file đã được kiểm tra. Khi đổi tên repository, sửa `base` trong `vite.pages.config.ts` và build lại. Cấu hình hiện tại là `/Make-Tour-Plan/`.
 
-Bản tĩnh dùng entry riêng `pages/main.tsx`, `user={null}`, và namespace lưu trữ `make-tour-plan:pages`. Nó không chạy xác thực ChatGPT, gọi API lưu chuyến đi hay truy cập Cloudflare D1. Những tính năng cần mạng như mở Google Maps, bài viết hoặc tìm kiếm cộng đồng vẫn cần Internet; HTML xuất riêng dùng để đọc lịch ngoại tuyến. Service worker lưu giao diện để có thể mở lại bản cá nhân sau lần truy cập trực tuyến.
+Bản GitHub Pages dùng `pages/main.tsx`. Khách dùng kho lịch cục bộ `make-tour-plan:pages`. Người đăng nhập Google dùng kho lưu theo Firebase UID và Cloud Firestore. Service worker giữ các tệp giao diện để có thể mở lại trang sau lần dùng trực tuyến. Google Maps, tìm review và đồng bộ tài khoản cần Internet.
 
 ## Hoàn thiện trong bản cuối
 
@@ -100,7 +100,7 @@ Bản tĩnh dùng entry riêng `pages/main.tsx`, `user={null}`, và namespace l�
 
 ### GitHub Pages
 
-Mọi thay đổi được lưu vào bộ nhớ cục bộ của trình duyệt. Có khóa riêng cho app và bản nháp riêng theo tab, kiểm tra bản lưu trước khi thay đổi và giữ bản nháp khi phát hiện xung đột. Không có máy chủ đồng bộ giữa thiết bị hoặc tài khoản. LocalStorage không hỗ trợ giao dịch nguyên tử giữa tab: nếu hai tab cùng ghi thực sự đồng thời, bản ghi sau có thể trở thành bản chính; mỗi tab vẫn giữ snapshot riêng để phục hồi. App không tự gộp hai lịch đang xung đột. Nếu trình duyệt từ chối lưu hoặc hết dung lượng, app hiện cảnh báo và cho phép xuất JSON để giữ dữ liệu. Không xem việc đóng tab, xóa cache, mở cửa sổ riêng tư hay chia sẻ đường dẫn là một cách sao lưu.
+Ở chế độ khách, mỗi trình duyệt có kho lịch và bản nháp riêng. Khi đăng nhập Google, Firestore cập nhật bản lưu theo tài khoản và báo về các thiết bị đang mở. Nếu hai thiết bị sửa từ cùng một phiên bản, ứng dụng giữ bản nháp và yêu cầu xử lý xung đột. Khi trình duyệt hết dung lượng, bạn có thể xuất JSON để giữ dữ liệu.
 
 Để chuyển dữ liệu: ở bản cũ chọn xuất JSON; ở bản mới chọn **Nhập dữ liệu**, kiểm tra bản xem trước, rồi chọn thêm mới hoặc thay thế theo nhu cầu. Bản sao JSON có thể chứa ghi chú, mã đặt chỗ và chi phí riêng; chỉ chia sẻ khi bạn muốn chia sẻ những thông tin đó. Chức năng xuất văn bản rút gọn thích hợp hơn nếu chỉ cần gửi lịch trình.
 

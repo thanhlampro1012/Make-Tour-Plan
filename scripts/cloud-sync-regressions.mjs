@@ -86,7 +86,7 @@ function browser(trips,shareStorage,shared=false){
  btoa:value=>Buffer.from(value,"binary").toString("base64"),
  atob:value=>Buffer.from(value,"base64").toString("binary"),
  confirm:()=>true,StorageEvent:StorageEventMock,Event:EventMock,
- location:{search:shared?"?shared=1":"",reload(){reloads++},href:"https://thanhlampro1012.github.io/Make-Tour-Plan/"},
+ location:{search:shared?"?shared=1":"?gist=1",reload(){reloads++},href:"https://thanhlampro1012.github.io/Make-Tour-Plan/"},
  Blob,console,Uint8Array,Date,JSON,Object,Array,Math,Error};
  vm.runInNewContext(code,context,{timeout:10000,filename:"cloud-sync.js"});
  const run=async({token=TOKEN,password=PASSWORD,id=""}={})=>{

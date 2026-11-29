@@ -28,6 +28,7 @@ export interface TravelStoreEnvironment {
   localStorage?: StoragePort | null;
   sessionStorage?: StoragePort | null;
   fetcher?: typeof fetch;
+  watchRevision?: (notify: (revision:number) => void) => () => void;
   now?: () => Date;
   makeId?: () => string;
   debounceMs?: number;
@@ -791,7 +792,18 @@ export function createTravelStoreController(userId: string | null, environment: 
     }
     if (!userId) { savePreview(); return; }
     needsLoad = true;
+    const epoch = generation;
     await load();
+    if (running && epoch === generation && environment.watchRevision) {
+      const detach = detachEvents;
+      const unsubscribe = environment.watchRevision(async revision => {
+        if (savePromise) await savePromise;
+        if (loadPromise) await loadPromise;
+        if (running && epoch === generation && validRevision(revision) && revision > (baseRevision ?? 0) && !dirty && !reloading)
+          await load();
+      });
+      detachEvents = () => { unsubscribe(); detach?.(); };
+    }
   }
 
   function stop() {
@@ -816,8 +828,8 @@ export function createTravelStoreController(userId: string | null, environment: 
   };
 }
 
-export function useTravelStore(user: { id: string; name: string } | null, storageScope?: string, sessionMemory?: Storage) {
-  const controller = useMemo(() => createTravelStoreController(user?.id ?? null, { storageScope, localStorage: sessionMemory, sessionStorage: sessionMemory }), [user?.id, storageScope, sessionMemory]);
+export function useTravelStore(user: { id: string; name: string } | null, storageScope?: string, sessionMemory?: Storage, remote?: Pick<TravelStoreEnvironment,"fetcher"|"watchRevision">) {
+  const controller = useMemo(() => createTravelStoreController(user?.id ?? null, { ...remote, storageScope, localStorage: sessionMemory, sessionStorage: sessionMemory }), [user?.id, storageScope, sessionMemory, remote]);
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getServerSnapshot);
   useEffect(() => { void controller.start(); return () => controller.stop(); }, [controller]);
   return { ...state, change: controller.change, discardDraft: controller.discardDraft, retry: controller.retry, reloadServer: controller.reloadServer };

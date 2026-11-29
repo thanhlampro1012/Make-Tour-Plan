@@ -42,5 +42,8 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     target: "es2022",
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: "firebase", test: /node_modules\/(?:@firebase|firebase|@grpc)\// }] } },
+    },
   },
 });
