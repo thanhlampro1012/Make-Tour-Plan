@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { type Trip, backupSchema, sampleTrip, uid } from "./travel";
+import { type Trip, backupSchema, sampleTrip, uid, upcomingFriday } from "./travel";
 
 export type SaveStatus = "loading" | "saving" | "saved" | "local" | "error" | "conflict";
 export type RecoverableDraft = { id: string; updatedAt: string; trips: Trip[] };
@@ -282,7 +282,7 @@ export function createTravelStoreController(userId: string | null, environment: 
       localBaseline = observed.head;
       if (!dirty) {
         if (observed.head) { adoptLocalHead(observed.head); return; }
-        current = [sampleTrip()];
+        current = [sampleTrip(upcomingFriday())];
         baseRevision = 0;
         dirty = true;
         modifiedAt = now().toISOString();
@@ -473,7 +473,7 @@ export function createTravelStoreController(userId: string | null, environment: 
       dirty = true;
       adopted = [{ key: legacyKey, raw: legacyRaw }];
     } else {
-      current = clean?.trips ?? (userId ? [] : [sampleTrip()]);
+      current = clean?.trips ?? (userId ? [] : [sampleTrip(upcomingFriday())]);
       baseRevision = clean?.revision ?? (userId ? null : 0);
       dirty = !userId;
     }
@@ -568,7 +568,7 @@ export function createTravelStoreController(userId: string | null, environment: 
       baseRevision = latest.revision;
       conflict = false;
       if (remote.trips === null && latest.revision === 0 && !loadedOnce) {
-        current = [sampleTrip()];
+        current = [sampleTrip(upcomingFriday())];
         dirty = true;
         modifiedAt = now().toISOString();
         persistDraft();

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { backupSchema } from '../lib/travel.ts';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+const root=fileURLToPath(new URL('../',import.meta.url));
 const places=JSON.parse(readFileSync(new URL('../lib/curated-tour-places.json',import.meta.url),'utf8')).places;
 assert.equal(places.length,72);
 assert.equal(new Set(places.map(p=>p.city)).size,12);
@@ -12,52 +14,32 @@ for(const p of places){
  assert(p.address.length>4&&p.sourceUrl.startsWith('https://'));
  if(p.review)assert(p.review.url.startsWith('https://')&&p.review.summary&&p.review.caveat);
 }
-const script=readFileSync(new URL('../docs/smart-planner.js',import.meta.url),'utf8');
-const source=readFileSync(new URL('../pages/smart-planner.js',import.meta.url),'utf8');
-assert.equal(script,source,'Build artifact and authored planner must match');
-assert(script.includes('mapsDirections(p)')&&script.includes('tiktokSearch(p)')&&script.includes('threadsSearch(p)'));
-const els=new Map(),captures={blob:null};
-const element=id=>{if(!els.has(id))els.set(id,{id,value:'',textContent:'',innerHTML:'',style:{},hidden:false,options:[],add(option){this.options.push(option);if(!this.value)this.value=option.value},append(){},appendChild(){},addEventListener(){},click(){this.onclick?.()},remove(){}});return els.get(id)};
-const dom={documentElement:{classList:{toggle(){},contains(){return false}}},body:{append(){},appendChild(){},style:{}},getElementById:element,createElement:tag=>element('created-'+tag),querySelectorAll:()=>[],addEventListener(){}};
-class OptionMock{constructor(text,value){this.text=text;this.value=value}}
-const urlMock={createObjectURL(blob){captures.blob=blob;return 'blob:mock'},revokeObjectURL(){}};
-new Function('document','Option','URL','setTimeout',script)(dom,OptionMock,urlMock,()=>{});
-assert.equal(element('mt-city').options.length,12);
-assert(element('mt-cards').innerHTML.includes('google.com/maps/dir'));
-assert(element('mt-cards').innerHTML.includes('tiktok.com/search'));
-assert(element('mt-cards').innerHTML.includes('reddit.com/search'));
-assert(element('mt-cards').innerHTML.includes('threads.com'));
-function generate(city,days,people,budget,age='young',pace='balanced',date='2026-12-04'){
- Object.assign(element('mt-city'),{value:city});Object.assign(element('mt-days'),{value:String(days)});
- Object.assign(element('mt-people'),{value:String(people)});Object.assign(element('mt-budget'),{value:String(budget)});
- Object.assign(element('mt-age'),{value:age});Object.assign(element('mt-pace'),{value:pace});Object.assign(element('mt-start'),{value:date});
- element('mt-result').innerHTML='';element('mt-result').textContent='';
- element('mt-form').onsubmit({preventDefault(){}});
- return element('mt-result').innerHTML||element('mt-result').textContent;
-}
+const compiled=await build({stdin:{contents:'export * from "./lib/auto-plan.ts";export {catalog} from "./lib/catalog.ts";export {tripSchema,summarize,warnings,dayList} from "./lib/travel.ts";',resolveDir:root,loader:'ts'},bundle:true,platform:'node',format:'esm',write:false,logLevel:'silent'});
+const m=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+assert.equal(m.planCities.length,12);
 let passed=0;
-for(const city of new Set(places.map(p=>p.city))){
- for(const [days,people,budget,age,pace] of [[1,1,150000,'young','active'],[3,2,4500000,'young','balanced'],[4,4,3000000,'family','relaxed'],[10,2,3000000,'senior','relaxed']]){
-  const html=generate(city,days,people,budget,age,pace);
-  assert(html.includes('mt-plan-head'),city+': no planner result');
-  assert.equal((html.match(/class="mt-day"/g)||[]).length,days);
-  assert(!html.includes('NaN'),city+': NaN schedule');
-  element('mt-export').onclick();
-  const text=await captures.blob.text(),backup=JSON.parse(text);
-  const parsed=backupSchema.safeParse(backup);
-  assert(parsed.success,city+': '+parsed.error?.issues[0]?.message);
-  const trip=parsed.data.trips[0];
-  assert.equal(trip.people,people);
-  assert.equal(trip.budget,budget);
-  assert.equal(trip.activities.length<=days*4,true);
-  assert.equal(trip.expenses.length,days*2-1,'One lodging charge per night, not per day');
-  const cost=trip.activities.reduce((n,a)=>n+a.cost*people,0)+trip.expenses.reduce((n,e)=>n+e.cost*people,0);
-  assert(cost<=budget,'Planner should not exceed entered budget');
-  for(const a of trip.activities)assert(a.startTime<a.endTime,'Activity ends after it starts');
-  passed++;
- }
+for(const city of m.planCities)for(const pace of ['slow','normal','full'])for(const [days,people,budget,easyWalk] of [[1,1,150_000,false],[3,2,4_500_000,false],[4,4,3_000_000,true],[10,2,30_000_000,true]]){
+ const label=`${city} ${pace} ${days} ngày`;
+ const plan=m.makePlan({city,start:'2026-12-29',days,people,budget,pace,easyWalk});
+ const trip=m.tripSchema.parse(plan.trip),sum=m.summarize(trip);
+ assert.equal(trip.people,people);assert.equal(trip.budget,budget);
+ assert(sum.planned<=budget,`${label}: planned ${sum.planned} passes the budget ${budget}`);
+ assert.equal(sum.planned,plan.perPerson*people,label);
+ assert.equal(trip.expenses.filter(x=>x.category==='stay').length<=Math.max(0,days-1),true,'one bed per night, not per day');
+ const sights=trip.activities.filter(x=>x.category==='visit').map(x=>x.title);
+ assert.equal(new Set(sights).size,sights.length,label+': a sight is never repeated');
+ for(const day of m.dayList(trip))assert.deepEqual(m.warnings(trip,day),[],label+': '+day);
+ for(const stop of trip.activities)assert(!stop.endNextDay&&stop.startTime<stop.endTime&&stop.endTime<='21:30',label);
+ if(easyWalk)assert(!trip.activities.some(x=>m.catalog.find(p=>p.name===x.title)?.steep),label+': no steep climbs');
+ assert(trip.activities.length>0,label+': has at least one stop');
+ passed++;
 }
-assert.match(generate('Hà Nội',3,2,4500000,'young','balanced','2026-02-30'),/Kiểm tra ngày hợp lệ/);
-assert.match(generate('Hà Nội',10,2,4500000,'young','balanced','2199-12-30'),/Kiểm tra ngày hợp lệ/);
-assert.match(generate('Hà Nội',3,2,4500000,'young','balanced','2200-01-01'),/Kiểm tra ngày hợp lệ/);
-console.log('PASS 72 named places, 12 sourced summaries and '+passed+' exported trip cases; rejected invalid dates.');
+const wish={city:'Hà Nội',start:'2026-12-29',days:3,people:2,budget:4_500_000,pace:'normal',easyWalk:false};
+for(const city of m.planCities){const plan=m.makePlan({city,start:'2026-12-29',days:3,people:2,budget:4_500_000,pace:'normal',easyWalk:false});
+ for(const day of m.dayList(plan.trip)){const kinds=plan.trip.activities.filter(x=>x.date===day).map(x=>x.category);assert.equal(kinds.filter(x=>x==='food').length,2,city+' '+day+': breakfast and lunch every day');assert(kinds.includes('coffee'),city);}
+ const named=plan.trip.activities.filter(x=>x.place).map(x=>x.title);assert.equal(new Set(named).size,named.length,city+': no place twice');}
+const names=plan=>plan.trip.activities.map(x=>[x.date,x.startTime,x.title]);
+assert.deepEqual(names(m.makePlan(wish)),names(m.makePlan(wish)),'the same wish gives the same plan');
+for(const bad of [{city:'Paris'},{start:'2026-02-30'},{start:'2199-12-30'},{start:''},{days:0},{days:11},{days:1.5},{people:0},{people:31},{budget:99_999},{budget:NaN}])assert.throws(()=>m.makePlan({...wish,...bad}),Error,JSON.stringify(bad));
+assert(m.makePlan({...wish,days:10,budget:60_000_000}).gaps.length>0,'an exhausted list is reported, not hidden');
+console.log(`PASS 72 named places, 12 sourced summaries and ${passed} automatic trips inside their budget; rejected invalid wishes.`);

@@ -2,10 +2,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import TravelApp from "../app/travel-app";
+import { applyTheme, readTheme } from "../app/theme";
 import { backupSchema, type Trip } from "../lib/travel";
 import GoogleAccount from "./google-account";
 import "../app/globals.css";
 
+applyTheme(readTheme());
 const container = document.getElementById("root");
 if (!container) throw new Error("Không tìm thấy vùng hiển thị ứng dụng.");
 const root = createRoot(container);

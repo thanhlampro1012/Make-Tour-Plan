@@ -52,7 +52,7 @@ const self={location:{origin},clients:{async claim(){}},async skipWaiting(){},
 vm.runInNewContext(sw,{self,caches,fetch:fakeFetch,URL,Set,Error,Promise,Response:{error(){return new FakeResponse("failed",{ok:false})}}},{filename:"sw.js",timeout:2000});
 async function lifecycle(event){const waits=[];events.get(event)({waitUntil(p){waits.push(p)}});await Promise.all(waits)}
 await lifecycle("install");
-const cache=await caches.open("make-tour-plan-shell-v1");
+const cache=await caches.open("make-tour-plan-shell-v2");
 assert((await cache.match(root+"index.html")),"offline entry precached");
 assert((await cache.match(root+"assets/app-abc.js")),"built JS asset precached");
 assert((await cache.match(root+"cloud-sync.js")),"unversioned cloud sync asset precached");

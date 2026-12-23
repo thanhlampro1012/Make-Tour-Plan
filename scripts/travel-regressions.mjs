@@ -20,7 +20,7 @@ const unfold = (text) => text.replace(/\r\n[ \t]/g, '');
 test('Legacy backups and deterministic sample stay valid', () => {
   assert.deepEqual(sample, sampleTrip());
   assert.equal(backupSchema.safeParse({ version: 1, trips: [sample] }).success, true);
-  assert.equal(summarize(sample).planned, 5_690_000);
+  assert.equal(summarize(sample).planned, 5_300_000);
   assert.equal(summarize(sample).spent, 860_000);
   assert.equal(sample.activities.length, 21);
 });

@@ -32,10 +32,10 @@ export default function GoogleAccount() {
     } catch (err) {
       const code=(err as {code?:string}).code;
       if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request")
-        setMessage(code==="auth/popup-blocked"?"Trình duyệt đã chặn cửa sổ Google. Hãy cho phép cửa sổ bật lên rồi thử lại.":"Chưa kết nối được với Google. Kiểm tra mạng rồi thử lại.");
+        setMessage(code==="auth/popup-blocked"?"Trình duyệt chặn cửa sổ Google. Cho phép cửa sổ bật lên rồi bấm lại nhé.":"Chưa nối được với Google. Xem lại mạng rồi bấm lại nhé.");
     } finally {setBusy(false);}
   }
-  if (user === undefined) return <main className="loading-page" role="status">Đang mở tài khoản…</main>;
+  if (user === undefined) return <main className="loading" role="status">Đang mở lịch…</main>;
   const account = user ? {id:user.uid,name:user.displayName || user.email || "Google"} : null;
   return <TravelApp key={user?.uid ?? "guest"} user={account} mode="standalone" assetBase={import.meta.env.BASE_URL}
     googleAccount={{ remote, label:user?.email || user?.displayName || "", busy, message, toggle:toggleAccount }}/>

@@ -720,11 +720,11 @@ function todayInVietnam(): string {
 
 export function defaultChecklist(): CheckItem[] {
   const groups: Record<string, string[]> = {
-    "Giấy tờ & đặt chỗ": ["CCCD / hộ chiếu còn hiệu lực", "Lưu vé di chuyển và xác nhận đặt phòng", "Kiểm tra giờ nhận phòng, trả phòng", "Chụp lại giấy tờ và thông tin cần thiết"],
-    "Hành lý": ["Quần áo theo số ngày đi", "Áo khoác nhẹ & áo mưa / ô", "Giày đi bộ thoải mái", "Đồ vệ sinh cá nhân"],
-    "Thiết bị": ["Điện thoại, dây sạc & pin dự phòng", "Giải phóng bộ nhớ để chụp ảnh", "Tải bản đồ để xem khi mạng yếu"],
-    "Trước khi đi": ["Kiểm tra dự báo thời tiết gần ngày đi", "Thống nhất giờ và điểm xuất phát", "Chuẩn bị tiền mặt và thẻ thanh toán", "Kiểm tra điện, nước và khóa cửa"],
-    "Sức khỏe": ["Thuốc cá nhân đang dùng", "Nước uống, kem chống nắng & đồ sơ cứu nhỏ"],
+    "Giấy tờ": ["Căn cước, hộ chiếu nếu ra nước ngoài", "Chụp màn hình vé xe và mã đặt phòng", "Tiền mặt, thẻ"],
+    "Quần áo": ["Quần áo đủ số ngày", "Áo khoác, áo mưa mỏng", "Giày đi bộ được cả ngày"],
+    "Đồ điện": ["Sạc điện thoại", "Pin dự phòng", "Tải bản đồ khu đó về máy"],
+    "Đồ dùng": ["Bàn chải, khăn mặt", "Thuốc riêng, thuốc say xe", "Kem chống nắng", "Chai nước"],
+    "Trước khi khoá cửa": ["Xem dự báo thời tiết", "Chốt giờ và chỗ gặp nhau", "Tắt bếp, rút điện, khoá nước"],
   };
   return Object.entries(groups).flatMap(([group, values]) => values.map((value) => ({ id: uid(), text: value, group, done: false, assignee: "" })));
 }
@@ -829,68 +829,76 @@ export function exportICS(input: Trip): string {
   return lines.map(foldICS).join("\r\n") + "\r\n";
 }
 
-export function sampleTrip(): Trip {
+/** The Friday at least a week away, so a first visit always opens on a trip still ahead. */
+export function upcomingFriday(today = todayInVietnam()): string {
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  return addDays(today, 7 + ((5 - weekday + 7) % 7));
+}
+
+export function sampleTrip(startDate = "2026-12-04"): Trip {
   const outbound = "sample-bus-out";
   const hotel = "sample-hotel";
   const inbound = "sample-bus-back";
+  const city = "Đà Lạt, Lâm Đồng";
   const activity = (id: string, date: string, startTime: string, endTime: string, title: string, category: Category, extra: Partial<Activity> = {}): Activity => ({
     id: `sample-${id}`, date, startTime, endTime, endNextDay: false, title, category,
-    place: "", address: "Đà Lạt, Lâm Đồng", transport: "Đi bộ", travelMinutes: 15,
+    place: "", address: "", transport: "Xe máy", travelMinutes: 10,
     cost: 0, actualCost: null, perPerson: false, status: "planned", notes: "", bookingId: "", url: "", priority: "normal", backup: "", ...extra,
   });
-  return createTrip({
+  const each = (cost: number) => ({ cost, perPerson: true });
+  const at = (place: string, address = city) => ({ place, address });
+  const trip = createTrip({
     id: "sample-dalat-weekend",
-    title: "Đà Lạt, mình đi thôi",
-    destination: "Đà Lạt, Lâm Đồng",
+    title: "Đà Lạt ba ngày hai đêm",
+    destination: city,
     startDate: "2026-12-04",
     endDate: "2026-12-06",
     people: 2,
     budget: 6_000_000,
     sample: true,
-    notes: "LỊCH MẪU MINH HỌA · 3 ngày 2 đêm cho hai người.\n\nChi phí, thời gian di chuyển, thông tin chỗ ở và trạng thái đặt chỗ là dữ liệu mẫu để bạn thử app, chưa được xác minh trực tiếp. Hãy chọn nhà cung cấp, kiểm tra giá, giờ mở cửa và địa chỉ cụ thể trên Google Maps trước khi đặt dịch vụ.\n\nNhịp đi chậm, có khoảng nghỉ buổi trưa. Để dành một buổi cà phê không vội, mang áo khoác và có phương án trong nhà nếu trời mưa.",
+    notes: "Đây là lịch mẫu để bạn xem thử. Giá và giờ chỉ là ước chừng, vé xe và phòng cũng chưa đặt thật.\n\nMuốn dùng luôn thì sửa ngày, đổi quán theo ý mình. Không thích thì xoá.",
     dayNotes: {
-      "2026-12-04": "Ngày đầu đi nhẹ nhàng, ưu tiên nghỉ sau khi di chuyển. Gửi hành lý trước, nhận phòng theo giờ đã thống nhất với chỗ ở.",
-      "2026-12-05": "Xem thời tiết và kiểm tra đường đi từ tối hôm trước. Nếu mưa hoặc khó di chuyển, thay buổi sáng ngoài trời bằng cà phê trong nhà.",
-      "2026-12-06": "Soát lại đồ trước khi trả phòng; để đủ thời gian ra điểm đón. Giữ một ít tiền mặt cho bữa trưa và di chuyển cuối chuyến.",
+      "2026-12-04": "Đi xe đêm nên sáng còn mệt. Đừng xếp gì nặng trước lúc nhận phòng.",
+      "2026-12-05": "Tối thứ Sáu xem trời. Mưa thì bỏ săn mây, ngủ tới 8 giờ.",
+      "2026-12-06": "12 giờ rưỡi phải có mặt chỗ đón xe.",
     },
     bookings: [
-      { id: outbound, title: "Xe đi TP.HCM → Đà Lạt", type: "transport", date: "2026-12-04", time: "00:30", reference: "", provider: "Nhà xe bạn chọn · dữ liệu mẫu", url: "", phone: "", total: 560000, paid: 560000, status: "confirmed", notes: "Mẫu minh họa, chưa có vé thực tế. Xác nhận điểm đón, thời gian đến và quy định hành lý." },
-      { id: hotel, title: "Chỗ ở 2 đêm cho hai người", type: "stay", date: "2026-12-04", time: "14:00", reference: "", provider: "Chỗ ở bạn chọn · dữ liệu mẫu", url: "", phone: "", total: 1400000, paid: 300000, status: "pending", notes: "Mẫu minh họa. Hỏi về gửi hành lý sớm, chỗ đỗ xe, nước nóng, giờ trả phòng và điều kiện hủy." },
-      { id: inbound, title: "Xe về Đà Lạt → TP.HCM", type: "transport", date: "2026-12-06", time: "13:30", reference: "", provider: "Nhà xe bạn chọn · dữ liệu mẫu", url: "", phone: "", total: 560000, paid: 0, status: "pending", notes: "Mẫu minh họa. Có mặt ở điểm đón sớm hơn giờ khởi hành 30 phút." },
+      { id: outbound, title: "Xe đêm Sài Gòn lên Đà Lạt", type: "transport", date: "2026-12-04", time: "00:30", reference: "", provider: "Nhà xe (mẫu)", url: "", phone: "", total: 560000, paid: 560000, status: "confirmed", notes: "Vé mẫu. Khi có vé thật thì ghi mã vé và chỗ đón vào đây." },
+      { id: hotel, title: "Phòng hai đêm", type: "stay", date: "2026-12-04", time: "14:00", reference: "", provider: "Homestay (mẫu)", url: "", phone: "", total: 1400000, paid: 300000, status: "pending", notes: "Phòng mẫu. Hỏi chủ nhà: gửi balo sớm được không, có chỗ để xe không, mấy giờ trả phòng." },
+      { id: inbound, title: "Xe về lại Sài Gòn", type: "transport", date: "2026-12-06", time: "13:00", reference: "", provider: "Nhà xe (mẫu)", url: "", phone: "", total: 560000, paid: 0, status: "pending", notes: "Vé mẫu. Ra sớm nửa tiếng." },
     ],
     activities: [
-      activity("arrival", "2026-12-04", "07:00", "07:30", "Chào Đà Lạt, gửi hành lý thôi", "transport", { place: "Chỗ ở bạn chọn", transport: "Xe trung chuyển", travelMinutes: 0, bookingId: outbound, status: "booked", notes: "Báo chỗ ở giờ đến, gửi hành lý và kiểm tra lịch nhận phòng. Chi phí xe đi được tính ở mục đặt chỗ." }),
-      activity("breakfast-1", "2026-12-04", "08:00", "08:45", "Bữa sáng nóng giữa trời se lạnh", "food", { place: "Quán ăn sáng bạn chọn", cost: 60000, perPerson: true, notes: "Chọn một quán gần chỗ ở; ưu tiên ăn nhẹ sau chuyến xe đêm. Giá chỉ là dự toán mẫu." }),
-      activity("lake", "2026-12-04", "09:15", "10:30", "Dạo quanh hồ Xuân Hương", "visit", { place: "Hồ Xuân Hương", priority: "must", notes: "Đi dạo chậm, chụp vài tấm ảnh và nghỉ ở ghế ven hồ. Mang nước, giày dễ đi.", backup: "Nếu mưa: ngồi cà phê trong nhà, chuyển đi dạo sang chiều." }),
-      activity("coffee-1", "2026-12-04", "10:45", "11:45", "Một góc cà phê, một buổi sáng chậm", "coffee", { place: "Quán cà phê gần hồ bạn chọn", cost: 65000, perPerson: true, travelMinutes: 10, notes: "Chọn quán có chỗ ngồi trong nhà. Đây là khoảng nghỉ, có thể kéo dài nếu cả hai muốn." }),
-      activity("lunch-1", "2026-12-04", "12:15", "13:15", "Ăn trưa & về nhận phòng", "food", { place: "Quán ăn gần chỗ ở", cost: 100000, perPerson: true, transport: "Xe máy / taxi", notes: "Không đặt lịch quá sát giờ nhận phòng. Hỏi trước về món ăn và khẩu vị." }),
-      activity("checkin", "2026-12-04", "14:00", "15:30", "Nhận phòng, nghỉ ngơi và sạc pin", "stay", { place: "Chỗ ở bạn chọn", bookingId: hotel, transport: "Xe máy / taxi", notes: "Kiểm tra phòng, gửi giấy tờ theo yêu cầu, hỏi giờ trả phòng và số liên hệ hỗ trợ. Nghỉ ít nhất một giờ." }),
-      activity("square", "2026-12-04", "16:00", "17:15", "Ngắm chiều ở quảng trường Lâm Viên", "visit", { place: "Quảng trường Lâm Viên", transport: "Xe máy / taxi", travelMinutes: 20, notes: "Dành thời gian đi bộ quanh khu vực, không cần chạy theo quá nhiều điểm.", backup: "Ghé quán trong nhà nếu thời tiết không thuận lợi." }),
-      activity("dinner-1", "2026-12-04", "18:00", "19:15", "Bữa tối đầu tiên của chuyến đi", "food", { place: "Quán ăn tối bạn chọn", cost: 150000, perPerson: true, transport: "Xe máy / taxi", notes: "Gọi xác nhận chỗ nếu chọn quán đông. Chừa một chút bụng cho đồ ăn vặt buổi tối." }),
-      activity("night-market", "2026-12-04", "19:45", "20:45", "Dạo chợ đêm & ăn vặt", "shopping", { place: "Chợ đêm Đà Lạt", cost: 80000, perPerson: true, notes: "Mua vừa đủ, hỏi giá trước. Có thể về sớm nếu mệt sau ngày di chuyển." }),
-      activity("sunrise", "2026-12-05", "05:30", "07:00", "Hẹn nhau với một buổi bình minh", "visit", { place: "Điểm ngắm bình minh bạn chọn", transport: "Xe có tài xế / taxi", travelMinutes: 40, cost: 80000, perPerson: true, priority: "must", notes: "Điểm đến chưa chốt. Xác nhận thời tiết, đường đi và chi phí; chuẩn bị áo ấm từ tối trước. Đặt báo thức và giờ rời chỗ ở phù hợp.", backup: "Nếu mưa, đường khó đi hoặc quá mệt: bỏ buổi bình minh, ngủ thêm rồi ăn sáng." }),
-      activity("breakfast-2", "2026-12-05", "08:00", "09:00", "Ăn sáng rồi thong thả vào ngày mới", "food", { place: "Quán ăn sáng bạn chọn", transport: "Xe máy / taxi", travelMinutes: 30, cost: 60000, perPerson: true }),
-      activity("garden", "2026-12-05", "09:30", "11:00", "Một điểm tham quan, đi thật chậm", "visit", { place: "Vườn hoa / điểm tham quan bạn chọn", transport: "Xe máy / taxi", travelMinutes: 20, cost: 100000, perPerson: true, notes: "Chọn một nơi phù hợp sở thích của cả hai, kiểm tra giá vé và giờ mở cửa trước khi đi. Dành thời gian chụp ảnh và nghỉ chân.", backup: "Đổi sang một không gian trong nhà nếu trời mưa." }),
-      activity("lunch-2", "2026-12-05", "11:30", "12:30", "Ăn trưa & nghỉ một chút", "food", { place: "Quán ăn bạn chọn", transport: "Xe máy / taxi", travelMinutes: 20, cost: 120000, perPerson: true }),
-      activity("rest-2", "2026-12-05", "13:00", "14:00", "Về phòng nghỉ, không vội", "stay", { place: "Chỗ ở bạn chọn", transport: "Xe máy / taxi", travelMinutes: 20, notes: "Khoảng nghỉ có chủ đích để buổi chiều thoải mái hơn. Chi phí chỗ ở đã nằm trong đặt chỗ." }),
-      activity("coffee-2", "2026-12-05", "14:30", "16:30", "Chiều dành cho cà phê & chuyện trò", "coffee", { place: "Quán cà phê có góc nhìn bạn thích", transport: "Xe máy / taxi", travelMinutes: 20, cost: 75000, perPerson: true, priority: "must", notes: "Để trống phần còn lại của buổi chiều. Có thể đi dạo gần quán nếu thời tiết đẹp." }),
-      activity("dinner-2", "2026-12-05", "18:00", "19:30", "Một bữa tối thật dễ chịu", "food", { place: "Nhà hàng / quán ăn bạn chọn", transport: "Xe máy / taxi", travelMinutes: 20, cost: 180000, perPerson: true, notes: "Chọn và gọi đặt chỗ trước nếu muốn một không gian yên tĩnh. Cập nhật xác nhận thật ở mục Đặt chỗ." }),
-      activity("breakfast-3", "2026-12-06", "07:30", "08:15", "Bữa sáng cuối ở Đà Lạt", "food", { place: "Quán ăn gần chỗ ở", cost: 60000, perPerson: true, travelMinutes: 10 }),
-      activity("station", "2026-12-06", "08:45", "10:00", "Ghé ga Đà Lạt, lưu vài kỷ niệm", "visit", { place: "Ga Đà Lạt", transport: "Xe máy / taxi", travelMinutes: 20, cost: 30000, perPerson: true, notes: "Kiểm tra giờ mở cửa và phí tham quan hiện hành. Lịch mẫu không bao gồm chuyến tàu du lịch." }),
-      activity("checkout", "2026-12-06", "10:30", "11:15", "Thu dọn hành lý & trả phòng", "stay", { place: "Chỗ ở bạn chọn", transport: "Xe máy / taxi", travelMinutes: 20, notes: "Kiểm tra sạc, giấy tờ, tủ đồ và phòng tắm. Đối chiếu khoản còn thanh toán với chỗ ở." }),
-      activity("lunch-3", "2026-12-06", "11:30", "12:30", "Ăn trưa trước khi về", "food", { place: "Quán ăn gần điểm đón", cost: 100000, perPerson: true, travelMinutes: 10, notes: "Chọn chỗ gần điểm đón để không phải vội. Mua nước cho hành trình về." }),
-      activity("return", "2026-12-06", "13:00", "20:00", "Tạm biệt Đà Lạt, về nhà thôi", "transport", { place: "Điểm đón xe đã xác nhận", transport: "Xe khách", travelMinutes: 20, bookingId: inbound, notes: "Có mặt trước giờ khởi hành. Thời gian đến là dự kiến mẫu, tùy giao thông và nhà xe. Kiểm tra lại điểm trả khách." }),
+      activity("arrival", "2026-12-04", "06:00", "06:30", "Tới nơi, gửi balo ở homestay", "transport", { transport: "Xe trung chuyển", travelMinutes: 0, bookingId: outbound, status: "booked" }),
+      activity("breakfast-1", "2026-12-04", "07:00", "07:50", "Bánh mì xíu mại Hoàng Diệu", "food", { ...at("Bánh mì xíu mại Hoàng Diệu"), ...each(50000), notes: "Ăn lúc còn nóng, chấm bánh mì vào chén xíu mại." }),
+      activity("lake", "2026-12-04", "08:15", "09:45", "Đi bộ quanh hồ Xuân Hương", "visit", { ...at("Hồ Xuân Hương"), priority: "must", backup: "Mưa thì vào cà phê trước, chiều quay lại." }),
+      activity("coffee-1", "2026-12-04", "10:00", "11:15", "Cà phê gần hồ", "coffee", { ...each(60000), transport: "Đi bộ", notes: "Chưa chọn quán. Thấy quán nào vắng thì vào." }),
+      activity("lunch-1", "2026-12-04", "11:45", "12:45", "Ăn trưa", "food", { ...each(80000), notes: "Chưa chọn quán." }),
+      activity("checkin", "2026-12-04", "14:00", "15:30", "Nhận phòng, ngủ bù một giấc", "stay", { bookingId: hotel }),
+      activity("square", "2026-12-04", "16:00", "17:00", "Quảng trường Lâm Viên", "visit", { ...at("Quảng trường Lâm Viên", "Đường Trần Quốc Toản, Đà Lạt, Lâm Đồng"), notes: "Chỗ có toà nhà hình nụ atisô." }),
+      activity("dinner-1", "2026-12-04", "18:00", "19:15", "Lẩu gà lá é", "food", { ...each(150000), notes: "Chưa chọn quán, tối thứ Sáu đông nên đi sớm." }),
+      activity("night-market", "2026-12-04", "19:45", "20:45", "Chợ đêm Đà Lạt", "shopping", { ...at("Chợ đêm Đà Lạt"), ...each(80000), transport: "Đi bộ", notes: "Bánh tráng nướng, sữa đậu nành nóng. Hỏi giá trước." }),
+      activity("sunrise", "2026-12-05", "05:00", "07:00", "Săn mây ở Cầu Đất", "visit", { ...at("Cầu Đất", "Cầu Đất, Đà Lạt, Lâm Đồng"), ...each(100000), travelMinutes: 45, priority: "must", notes: "Dậy 4 giờ. Mặc áo ấm, đường đèo tối nên chạy chậm.", backup: "Mưa hoặc mệt thì ngủ tiếp, mai mốt quay lại." }),
+      activity("breakfast-2", "2026-12-05", "08:00", "08:55", "Bánh căn Nhà Chung", "food", { ...at("Bánh căn Nhà Chung"), ...each(55000), travelMinutes: 45 }),
+      activity("tuyen-lam", "2026-12-05", "10:00", "12:00", "Hồ Tuyền Lâm", "visit", { ...at("Hồ Tuyền Lâm"), ...each(75000), travelMinutes: 20, backup: "Mưa thì đổi sang một quán cà phê có mái." }),
+      activity("lunch-2", "2026-12-05", "12:30", "13:30", "Cơm trưa", "food", { ...each(90000), travelMinutes: 20 }),
+      activity("icecream", "2026-12-05", "14:30", "15:20", "Kem bơ Thanh Thảo", "coffee", { ...at("Kem bơ Thanh Thảo", "76 Nguyễn Văn Trỗi, Đà Lạt"), ...each(45000) }),
+      activity("rest-2", "2026-12-05", "15:45", "17:30", "Về phòng, không làm gì hết", "stay", {}),
+      activity("dinner-2", "2026-12-05", "18:30", "20:00", "Đồ nướng ngói", "food", { ...each(180000), notes: "Gọi giữ bàn trước." }),
+      activity("breakfast-3", "2026-12-06", "07:30", "08:15", "Ăn sáng gần homestay", "food", { ...each(50000), transport: "Đi bộ", travelMinutes: 5 }),
+      activity("station", "2026-12-06", "08:45", "10:00", "Ga Đà Lạt", "visit", { ...at("Ga Đà Lạt", "01 Quang Trung, Đà Lạt, Lâm Đồng"), ...each(50000), travelMinutes: 15, notes: "Vé vào ga tính riêng với vé tàu Trại Mát." }),
+      activity("checkout", "2026-12-06", "10:30", "11:15", "Trả phòng", "stay", { travelMinutes: 15, notes: "Ngó lại ổ cắm xem còn cục sạc không." }),
+      activity("lunch-3", "2026-12-06", "11:30", "12:15", "Mua dâu, mứt về làm quà", "shopping", { cost: 200000 }),
+      activity("return", "2026-12-06", "13:00", "20:00", "Lên xe về", "transport", { transport: "Xe máy", bookingId: inbound }),
     ],
     expenses: [
-      { id: "sample-local-transport", title: "Di chuyển trong thành phố", category: "transport", cost: 450000, actualCost: null, perPerson: false, paidBy: "", notes: "Khoản dự trù chung: thuê xe / taxi và nhiên liệu. Không cộng lại cùng khoản vào từng hoạt động." },
-      { id: "sample-gift", title: "Một ít quà mang về", category: "shopping", cost: 200000, actualCost: null, perPerson: false, paidBy: "", notes: "Có thể bỏ nếu không cần; ưu tiên vừa đủ hành lý." },
+      { id: "sample-local-transport", title: "Thuê xe máy và xăng, ba ngày", category: "transport", cost: 450000, actualCost: null, perPerson: false, paidBy: "", notes: "" },
     ],
     places: [
-      { id: "sample-place-lake", name: "Hồ Xuân Hương", address: "Đà Lạt, Lâm Đồng", category: "visit", url: "", notes: "Đi bộ nhẹ nhàng, chọn đoạn ven hồ thuận tiện từ chỗ ở.", visited: false },
-      { id: "sample-place-square", name: "Quảng trường Lâm Viên", address: "Đà Lạt, Lâm Đồng", category: "visit", url: "", notes: "Gợi ý trong lịch mẫu; kiểm tra thời tiết trước khi đi.", visited: false },
-      { id: "sample-place-market", name: "Chợ đêm Đà Lạt", address: "Đà Lạt, Lâm Đồng", category: "shopping", url: "", notes: "Hỏi giá trước khi mua; có thể đông vào buổi tối.", visited: false },
-      { id: "sample-place-station", name: "Ga Đà Lạt", address: "Đà Lạt, Lâm Đồng", category: "visit", url: "", notes: "Kiểm tra thông tin mở cửa và vé trực tiếp trước khi đến.", visited: false },
+      { id: "sample-place-langbiang", name: "Núi Langbiang", address: "Lạc Dương, Lâm Đồng", category: "visit", url: "", notes: "Dư thời gian thì đi.", visited: false },
+      { id: "sample-place-market", name: "Chợ đêm Đà Lạt", address: city, category: "shopping", url: "", notes: "", visited: false },
+      { id: "sample-place-station", name: "Ga Đà Lạt", address: "01 Quang Trung, Đà Lạt, Lâm Đồng", category: "visit", url: "", notes: "Chụp cửa kính màu.", visited: false },
     ],
     checklist: defaultChecklist().map((item, index) => ({ ...item, id: `sample-check-${index + 1}` })),
   });
+  return startDate === trip.startDate ? trip : shiftTripDates(trip, startDate, addDays(startDate, 2));
 }

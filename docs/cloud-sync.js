@@ -128,7 +128,7 @@ try{window.dispatchEvent(new StorageEvent("storage",{key:CLEAN,oldValue:s.raw,ne
 catch{const ev=new Event("storage");Object.defineProperty(ev,"key",{value:CLEAN});window.dispatchEvent(ev)}
 return JSON.stringify(trips)}
 function status(text,tone="normal"){$("mtc-status").textContent=text;$("mtc-status").dataset.tone=tone;
-$("mtc-open").textContent=pending?"Chọn bản đồng bộ":connected&&tone==="warning"?"Kiểm tra đồng bộ":connected?"☁️ Cloud đã bật":"☁️ Đồng bộ thiết bị"}
+$("mtc-open").textContent=pending?"Chọn bản đồng bộ":connected&&tone==="warning"?"Kiểm tra đồng bộ":connected?"Đồng bộ đang bật":"Đồng bộ qua GitHub"}
 function stop(){if(clock)clearInterval(clock);clock=0}
 function showSetup(){stop();connected=false;auth=null;pending=null;
 $("mtc-setup").hidden=false;$("mtc-connected").hidden=true;$("mtc-choose").hidden=true;
@@ -138,7 +138,7 @@ $("mtc-connect").textContent=c?"Mở khóa đồng bộ":"Kết nối GitHub";
 status(shared?"Nhập token GitHub và mật khẩu mã hóa của bạn. Lịch chỉ mở trong tab này.":c?"Tài khoản "+c.username+" đã lưu token dưới dạng mã hóa. Nhập mật khẩu mã hóa để mở khóa.":"Chưa bật cloud. Các lịch hiện chỉ nằm trên thiết bị này.")}
 function showReady(){$("mtc-close").hidden=false;$("mtc-setup").hidden=true;$("mtc-connected").hidden=false;$("mtc-choose").hidden=true;
 $("mtc-account").textContent="@"+auth.username;$("mtc-gist-link").href="https://gist.github.com/"+auth.gistId;
-status("✅ Đồng bộ đã bật. App tự lưu khi bạn đang mở trang, có kết nối mạng.","ok")}
+status("Đồng bộ đã bật. App tự lưu khi bạn đang mở trang, có kết nối mạng.","ok")}
 function showChoice(info,g,localSnapshot){downloaded=false;stop();connected=false;
 $("mtc-setup").hidden=true;$("mtc-connected").hidden=true;$("mtc-choose").hidden=false;
 $("mtc-choice-info").textContent=info+" Bản cloud cập nhật "+manifest(g).updatedAt+". Thiết bị này có "+localSnapshot.trips.length+" chuyến.";
@@ -219,10 +219,10 @@ if(remoteSig!==base){
  showChoice("Hai thiết bị đều có thay đổi chưa đồng bộ.",g,s);return}
  const trips=await cloudTrips(g,auth.pass);
  const current=applyRemote(trips,baseline);baseline=current;base=remoteSig;
- status("✅ Đã cập nhật từ cloud xuống thiết bị.","ok");return}
+ status("Đã cập nhật từ cloud xuống thiết bị.","ok");return}
 if(s.json!==baseline){const written=await writeCloud(s.trips,g,auth);base=signature(written);baseline=s.json;
-status("✅ Thay đổi đã lưu lên cloud (mã hóa).","ok");return}
-status("✅ Đồng bộ hoàn tất lúc "+new Date().toLocaleTimeString("vi-VN"),"ok");
+status("Thay đổi đã lưu lên cloud (mã hóa).","ok");return}
+status("Đồng bộ hoàn tất lúc "+new Date().toLocaleTimeString("vi-VN"),"ok");
 }catch(e){status((e.message||"Mất kết nối")+(shared?" Lịch còn trong tab này. Giữ tab mở hoặc tải bản JSON.":" Lịch còn trên thiết bị và sẽ được đồng bộ lại."),"warning")}
 finally{busy=false}}
 function hasUnsavedSession(){
@@ -241,26 +241,26 @@ async function disconnect(){
 function forget(){if(shared||busy)return;if(!confirm("Quên kết nối cloud trên thiết bị này? Lịch cục bộ và bản mã hóa trên GitHub vẫn được giữ. Trình duyệt này vẫn được đánh dấu thuộc tài khoản hiện tại để tránh trộn lịch với tài khoản khác."))return;
 try{const old=config();if(old?.username)localStorage.setItem(OWNER,old.username.toLowerCase());
  localStorage.removeItem(SETTINGS)}catch{}showSetup()}
-const launch=document.createElement("div");launch.id="mtc-launcher";launch.innerHTML='<button id="mtc-open" type="button">☁️ Đồng bộ thiết bị</button>';($("mt-tools")||document.body).append(launch);
+const launch=document.createElement("div");launch.id="mtc-launcher";launch.innerHTML='<button id="mtc-open" type="button">Đồng bộ qua GitHub</button>';document.body.append(launch);
 const overlay=document.createElement("div");overlay.id="mtc-overlay";overlay.hidden=true;
 overlay.innerHTML='<section class="mtc-dialog" role="dialog" aria-modal="true" aria-labelledby="mtc-title">'+
-'<header><div><strong id="mtc-title">Đồng bộ lịch giữa các thiết bị</strong><p>Dùng GitHub của bạn · mã hóa trước khi lưu</p></div><button id="mtc-close" type="button" aria-label="Đóng">✕</button></header>'+
+'<header><div><strong id="mtc-title">Đồng bộ lịch giữa các thiết bị</strong><p>Dùng GitHub của bạn, mã hoá trước khi gửi đi</p></div><button id="mtc-close" type="button" aria-label="Đóng">×</button></header>'+
 '<p id="mtc-status" role="status" aria-live="polite"></p>'+
 '<form id="mtc-setup"><p>Tạo token có <b>Account permissions → Gists: Read and write</b>. Mật khẩu mã hóa là mật khẩu <b>riêng</b> do bạn đặt, dùng giống nhau trên mọi thiết bị.</p>'+
-'<div id="mtc-token-section"><label for="mtc-token">GitHub access token</label><input type="password" id="mtc-token" autocomplete="off" placeholder="github_pat_..." /><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Tạo GitHub token chỉ có quyền Gists ↗</a></div>'+
+'<div id="mtc-token-section"><label for="mtc-token">GitHub access token</label><input type="password" id="mtc-token" autocomplete="off" placeholder="github_pat_..." /><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Tạo GitHub token chỉ có quyền Gists</a></div>'+
 '<label for="mtc-secret">Mật khẩu mã hóa riêng (từ 12 ký tự)</label><input type="password" id="mtc-secret" autocomplete="off" minlength="12" maxlength="200" required />'+
 '<label for="mtc-gist">ID Gist (tùy chọn; mặc định tự tìm)</label><input id="mtc-gist" type="text" autocomplete="off" placeholder="Để trống để tự tìm" />'+
-'<button type="button" id="mtc-initial-backup">⬇ Tải JSON trước khi kết nối</button>'+
+'<button type="button" id="mtc-initial-backup">Tải JSON trước khi kết nối</button>'+
 '<button type="submit" id="mtc-connect" class="mtc-primary">Kết nối GitHub</button><button type="button" id="mtc-forget-setup" hidden>Quên thông tin tài khoản trên máy này</button></form>'+
 '<section id="mtc-connected" hidden><p>Đã kết nối <b id="mtc-account"></b>. Đồng bộ chỉ hoạt động khi trang đang mở và có mạng.</p>'+
-'<a id="mtc-gist-link" target="_blank" rel="noopener noreferrer">Xem bản lưu đã mã hóa trên GitHub ↗</a><div class="mtc-actions"><button id="mtc-now" class="mtc-primary">↻ Đồng bộ ngay</button><button id="mtc-lock">Khóa phiên</button><button id="mtc-forget">Quên thiết bị này</button></div></section>'+
-'<section id="mtc-choose" hidden><p id="mtc-choice-info"></p><div class="mtc-actions"><button id="mtc-backup">⬇ Tải bản sao JSON thiết bị</button><button id="mtc-pull" class="mtc-primary" disabled>Dùng bản cloud</button><button id="mtc-push">Dùng bản thiết bị</button><button id="mtc-stop">Tạm dừng, chưa ghi đè</button></div></section>'+
+'<a id="mtc-gist-link" target="_blank" rel="noopener noreferrer">Xem bản lưu đã mã hóa trên GitHub</a><div class="mtc-actions"><button id="mtc-now" class="mtc-primary">Đồng bộ ngay</button><button id="mtc-lock">Khóa phiên</button><button id="mtc-forget">Quên thiết bị này</button></div></section>'+
+'<section id="mtc-choose" hidden><p id="mtc-choice-info"></p><div class="mtc-actions"><button id="mtc-backup">Tải bản sao JSON thiết bị</button><button id="mtc-pull" class="mtc-primary" disabled>Dùng bản cloud</button><button id="mtc-push">Dùng bản thiết bị</button><button id="mtc-stop">Tạm dừng, chưa ghi đè</button></div></section>'+
 '<footer>GitHub Gist lưu lịch đã mã hóa. Người có đường dẫn có thể xem nội dung mã hóa. Giữ riêng token và mật khẩu.</footer>'+
 (shared?'':'<p><a href="?shared=1">Mở phiên trên máy dùng chung</a></p>')+'</section>';
 
 document.body.append(overlay);
 function setBackgroundInert(inert){
- for(const id of ["root","mt-launcher","mtc-launcher","mt-overlay"]){
+ for(const id of ["root","mtc-launcher"]){
   const element=$(id);
   if(element)element.inert=inert;
  }
