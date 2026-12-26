@@ -23,8 +23,26 @@ export function accountStore(db: Firestore, auth: Auth, uid: string) {
   const fetcher: typeof fetch = async (_url, init = {}) => {
     if (auth.currentUser?.uid !== uid || new Headers(init.headers).get("X-Expected-User-Id") !== uid)
       return Response.json({code:"identity_changed",error:"Tài khoản Google đã thay đổi. Hãy mở lại lịch của bạn."}, {status:403});
-    const edit = init.method === "PUT" ? JSON.parse(String(init.body)) : null;
-    const chunks = edit ? splitTrips(backupSchema.parse({ version:1, trips:edit.trips }).trips) : [];
+    let edit: { trips: Trip[]; revision: number } | null = null;
+    let chunks: string[] = [];
+    if (init.method === "PUT") {
+      try {
+        const parsedBody: unknown = JSON.parse(String(init.body ?? ""));
+        if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+          return Response.json({ error: "Dữ liệu phải là một đối tượng JSON." }, { status: 400 });
+        }
+        const payload = parsedBody as Record<string, unknown>;
+        if (typeof payload.revision !== "number" || !Number.isSafeInteger(payload.revision) || payload.revision < 0) {
+          return Response.json({ error: "Phiên bản dữ liệu không hợp lệ." }, { status: 400 });
+        }
+        const validated = backupSchema.parse({ version: 1, trips: payload.trips });
+        edit = { trips: validated.trips, revision: payload.revision };
+        chunks = splitTrips(validated.trips);
+      } catch (error) {
+        const message = error instanceof SyntaxError ? "Tệp JSON không hợp lệ." : "Dữ liệu chuyến đi không hợp lệ.";
+        return Response.json({ error: message }, { status: 400 });
+      }
+    }
     try {
       return await runTransaction(db, async tx => {
         init.signal?.throwIfAborted();

@@ -8,9 +8,51 @@ export const dynamic = "force-dynamic";
 const response = (value: unknown, status = 200) => Response.json(value, { status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
 const identityChanged = () => response({ code: "identity_changed", error: "Tài khoản đăng nhập đã thay đổi hoặc trang đang dùng phiên cũ. Hãy xuất bản nháp rồi làm mới trang bằng trình duyệt để tiếp tục; dữ liệu chưa bị ghi đè." }, 403);
 
+class PayloadTooLargeError extends Error {}
+
+function isCrossSiteRequest(request: Request): boolean {
+  return (request.headers.get("sec-fetch-site") ?? "").trim().toLowerCase() === "cross-site";
+}
+
+function isJsonContentType(request: Request): boolean {
+  const raw = request.headers.get("content-type") ?? "";
+  return raw.split(";", 1)[0].trim().toLowerCase() === "application/json";
+}
+
+async function readTextWithByteLimit(request: Request, maxBytes: number): Promise<string> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > maxBytes) throw new PayloadTooLargeError();
+  }
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let totalBytes = 0;
+  let result = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new PayloadTooLargeError();
+      }
+      result += decoder.decode(value, { stream: true });
+    }
+    result += decoder.decode();
+    return result;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export async function GET(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return response({ error: "Vui lòng đăng nhập để lưu chuyến đi." }, 401);
+  if (isCrossSiteRequest(request)) return response({ error: "Yêu cầu không hợp lệ." }, 403);
   if (request.headers.get("x-expected-user-id") !== user.userId) return identityChanged();
   try {
     const rows = await getDb().select().from(travelStates).where(eq(travelStates.userId, user.userId)).limit(1);
@@ -25,12 +67,18 @@ export async function PUT(request: Request) {
   const user = await getChatGPTUser();
   if (!user) return response({ error: "Vui lòng đăng nhập để lưu chuyến đi." }, 401);
   if (request.headers.get("x-expected-user-id") !== user.userId) return identityChanged();
+  if (isCrossSiteRequest(request)) return response({ error: "Yêu cầu không hợp lệ." }, 403);
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) return response({ error: "Yêu cầu không hợp lệ." }, 403);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BACKUP_BYTES) return response({ error: "Dữ liệu quá lớn." }, 413);
+  if (origin) {
+    const reqUrl = new URL(request.url);
+    const fwdProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const fwdHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || request.headers.get("host")?.trim();
+    const expectedOrigin = fwdHost ? `${fwdProto || reqUrl.protocol.replace(/:$/, "")}://${fwdHost}` : reqUrl.origin;
+    if (origin !== reqUrl.origin && origin !== expectedOrigin) return response({ error: "Yêu cầu không hợp lệ." }, 403);
+  }
+  if (!isJsonContentType(request)) return response({ error: "Định dạng dữ liệu phải là application/json." }, 415);
   try {
-    const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_BACKUP_BYTES) return response({ error: "Dữ liệu quá lớn." }, 413);
+    const raw = await readTextWithByteLimit(request, MAX_BACKUP_BYTES);
     const body = JSON.parse(raw);
     if (!body || typeof body !== "object" || Array.isArray(body)) return response({ error: "Dữ liệu phải là một đối tượng JSON." }, 400);
     const parsed = backupSchema.safeParse({ version: 1, trips: body.trips });
@@ -43,7 +91,8 @@ export async function PUT(request: Request) {
     if (!result.length) return response({ error: "Có thay đổi mới trên thiết bị khác. Hãy tải bản sao trước khi nạp lại." }, 409);
     return response({ revision: result[0].revision });
   } catch (error) {
-    if (error instanceof SyntaxError) return response({ error: "Tệp JSON không hợp lệ." }, 400);
+    if (error instanceof PayloadTooLargeError) return response({ error: "Dữ liệu quá lớn." }, 413);
+    if (error instanceof SyntaxError || error instanceof TypeError) return response({ error: "Tệp JSON hoặc mã hóa UTF-8 không hợp lệ." }, 400);
     return response({ error: "Chưa lưu được dữ liệu. Bản nháp vẫn ở thiết bị này." }, 503);
   }
 }

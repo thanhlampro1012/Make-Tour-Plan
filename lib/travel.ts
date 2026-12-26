@@ -126,6 +126,7 @@ export interface Trip {
   dayNotes: Record<string, string>;
   travelers?: string[];
   references?: SourceReference[];
+  settledTransfers?: string[];
 }
 
 const DAY_MS = 86_400_000;
@@ -293,6 +294,7 @@ export const tripSchema: z.ZodType<Trip> = z.object({
   dayNotes: z.record(dateSchema, text(5000)).refine((value) => Object.keys(value).length <= 180, "Tối đa 180 ghi chú ngày."),
   travelers: z.array(z.string().trim().min(1, "Tên người đi cùng không được để trống.").max(120)).max(100).optional(),
   references: z.array(referenceSchema).max(300, "Mỗi chuyến tối đa 300 nguồn tham khảo.").optional(),
+  settledTransfers: z.array(z.string().trim().min(1).max(300)).max(200).optional(),
 }).strict().superRefine((trip, ctx) => {
   if (validDate(trip.startDate) && validDate(trip.endDate)) {
     const days = (dayTimestamp(trip.endDate) - dayTimestamp(trip.startDate)) / DAY_MS;
@@ -639,6 +641,150 @@ export function toggleActivityDone(activity: Activity): Activity {
   if (activity.status !== "done") return { ...activity, previousStatus: activity.status, status: "done" };
   const { previousStatus, ...rest } = activity;
   return { ...rest, status: previousStatus ?? "planned" };
+}
+
+export function transferKey(transfer: { from: string; to: string; amount: number }): string {
+  return `${normalizeSearch(transfer.from)}->${normalizeSearch(transfer.to)}:${Math.round(transfer.amount)}`;
+}
+
+export function isTransferSettled(trip: Pick<Trip, "settledTransfers">, transfer: { from: string; to: string; amount: number }): boolean {
+  const key = transferKey(transfer);
+  return (trip.settledTransfers ?? []).includes(key);
+}
+
+export function toggleSettledTransfer(trip: Trip, transfer: { from: string; to: string; amount: number }): Trip {
+  const key = transferKey(transfer);
+  const validKeys = new Set(settleExpenses(trip).transfers.map(transferKey));
+  const current = new Set((trip.settledTransfers ?? []).filter(k => validKeys.has(k) || k === key));
+  if (current.has(key)) current.delete(key);
+  else current.add(key);
+  const nextKeys = [...current];
+  const next: Trip = { ...trip };
+  if (nextKeys.length) next.settledTransfers = nextKeys;
+  else delete next.settledTransfers;
+  return tripSchema.parse(next);
+}
+
+export function formatSettlementSlip(trip: Trip): string {
+  const result = settleExpenses(trip);
+  const lines = [
+    `🧾 PHIẾU CHIA TIỀN · ${trip.title}`,
+    `📍 ${trip.destination} · ${trip.people} người`,
+    `💰 Tổng thực chi đã gán: ${money(result.totalAssigned)} (${money(Math.round(result.perPerson))}/người)`,
+    "",
+    "📊 Chi tiết từng người:",
+  ];
+  for (const item of result.balances) {
+    const status = item.balance > 0 ? `nhận lại ${money(item.balance)}` : item.balance < 0 ? `góp thêm ${money(-item.balance)}` : "đã cân bằng";
+    lines.push(`• ${item.name}: đã trả ${money(item.paid)} (${status})`);
+  }
+  lines.push("");
+  if (result.transfers.length) {
+    lines.push("💸 Gợi ý chuyển khoản:");
+    for (const transfer of result.transfers) {
+      const done = isTransferSettled(trip, transfer);
+      lines.push(`${done ? "☑" : "☐"} ${transfer.from} → ${transfer.to}: ${money(transfer.amount)}${done ? " (Đã thanh toán)" : ""}`);
+    }
+  } else {
+    lines.push(result.totalAssigned ? "✅ Các khoản đã gán người trả đang cân bằng." : "ℹ️ Chưa có khoản thực chi nào được gán người thanh toán.");
+  }
+  if (result.unassigned > 0) {
+    lines.push("", `⚠️ Lưu ý: Còn ${money(result.unassigned)} chưa gán người thanh toán.`);
+  }
+  lines.push("", "— Tạo từ Lên đường");
+  return lines.join("\n");
+}
+
+function formatClock(totalMinutes: number): string {
+  const safe = Math.max(0, Math.min(1439, Math.round(totalMinutes)));
+  return `${String(Math.floor(safe / 60)).padStart(2, "0")}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+export interface CascadeShiftResult {
+  trip: Trip;
+  shiftedIds: string[];
+  clampedIds: string[];
+}
+
+/** Shift an activity and all subsequent timed stops on the same day, preserving durations and clamping to 23:59. */
+export function cascadeShiftActivities(trip: Trip, activityId: string, deltaMinutes: number): CascadeShiftResult {
+  if (!Number.isInteger(deltaMinutes) || deltaMinutes === 0 || Math.abs(deltaMinutes) > 1440) {
+    throw new Error("Khoảng thời gian dời lịch phải là số phút nguyên khác 0 (tối đa 24 giờ).");
+  }
+  const anchor = trip.activities.find((item) => item.id === activityId);
+  if (!anchor) throw new Error("Không tìm thấy hoạt động cần dời lịch.");
+  if (!anchor.startTime || !anchor.endTime) {
+    throw new Error("Hoạt động này đang để thời gian linh hoạt nên chưa thể đẩy giờ dây chuyền.");
+  }
+  const sameDayTimed = trip.activities
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.date === anchor.date && Boolean(item.startTime && item.endTime))
+    .sort((a, b) => a.item.startTime.localeCompare(b.item.startTime) || a.item.endTime.localeCompare(b.item.endTime) || a.index - b.index);
+  const anchorPos = sameDayTimed.findIndex(({ item }) => item.id === activityId);
+  const targetIds = new Set(sameDayTimed.slice(anchorPos).map(({ item }) => item.id));
+  const shiftedIds: string[] = [];
+  const clampedIds: string[] = [];
+  const nextActivities = trip.activities.map((item): Activity => {
+    if (!targetIds.has(item.id)) return item;
+    const origStart = minutes(item.startTime);
+    const origDuration = duration(item);
+    let nextStart = origStart + deltaMinutes;
+    let clamped = false;
+    if (item.endNextDay) {
+      if (nextStart > 1439) { nextStart = 1439; clamped = true; }
+      if (nextStart < 0) { nextStart = 0; clamped = true; }
+      let rawEnd = nextStart + origDuration;
+      if (rawEnd > 2879) {
+        nextStart = Math.max(0, 2879 - origDuration);
+        rawEnd = nextStart + origDuration;
+        clamped = true;
+      }
+      const nextEndNextDay = rawEnd >= 1440;
+      const nextEnd = nextEndNextDay ? rawEnd - 1440 : rawEnd;
+      shiftedIds.push(item.id);
+      if (clamped) clampedIds.push(item.id);
+      return { ...item, startTime: formatClock(nextStart), endTime: formatClock(nextEnd), endNextDay: nextEndNextDay };
+    }
+    const maxStart = Math.max(0, 1439 - origDuration);
+    if (nextStart > maxStart) {
+      nextStart = maxStart;
+      clamped = true;
+    } else if (nextStart < 0) {
+      nextStart = 0;
+      clamped = true;
+    }
+    const nextEnd = Math.min(1439, nextStart + origDuration);
+    shiftedIds.push(item.id);
+    if (clamped) clampedIds.push(item.id);
+    return { ...item, startTime: formatClock(nextStart), endTime: formatClock(nextEnd), endNextDay: false };
+  });
+  return { trip: tripSchema.parse({ ...trip, activities: nextActivities }), shiftedIds, clampedIds };
+}
+
+const VIETNAM_DESTINATION_TOKENS = [
+  "viet nam", "vietnam", "ha noi", "hanoi", "tp hcm", "tp.hcm", "tphcm", "ho chi minh", "sai gon", "saigon",
+  "da lat", "dalat", "lam dong", "da nang", "danang", "hoi an", "hoian", "quang nam", "hue", "thua thien",
+  "nha trang", "khanh hoa", "phu quoc", "kien giang", "sa pa", "sapa", "lao cai", "ninh binh", "trang an", "tam coc",
+  "can tho", "vung tau", "ba ria", "ha long", "halong", "quang ninh", "cat ba", "hai phong", "mui ne", "phan thiet", "binh thuan",
+  "quy nhon", "binh dinh", "phu yen", "tuy hoa", "con dao", "moc chau", "son la", "ha giang", "tam dao", "vinh phuc",
+  "phong nha", "quang binh", "quang tri", "quang ngai", "ly son", "phan rang", "ninh thuan", "buon ma thuot", "dak lak",
+  "pleiku", "gia lai", "kon tum", "mang den", "nghe an", "vinh", "cua lo", "thanh hoa", "sam son", "ha tinh",
+  "cao bang", "bac kan", "ba be", "lang son", "dien bien", "lai chau", "yen bai", "mu cang chai", "hoa binh", "mai chau",
+  "tuyen quang", "thai nguyen", "bac ninh", "bac giang", "hai duong", "hung yen", "nam dinh", "thai binh", "ha nam", "phu tho",
+  "tay ninh", "dong nai", "binh duong", "binh phuoc", "long an", "tien giang", "my tho", "ben tre", "tra vinh", "vinh long",
+  "dong thap", "an giang", "chau doc", "hau giang", "soc trang", "bac lieu", "ca mau", "phu quy", "cu lao cham",
+];
+
+/** Display a natural destination subtitle without wrongly appending "Việt Nam" to international destinations. */
+export function formatHeroDestination(destination: string, timezone: string): string {
+  const clean = destination.trim();
+  if (!clean) return "";
+  const normalized = normalizeSearch(clean);
+  if (normalized.includes("viet nam") || normalized.includes("vietnam")) return clean;
+  if (timezone === DEFAULT_TIMEZONE && VIETNAM_DESTINATION_TOKENS.some((token) => normalized.includes(token))) {
+    return `${clean}, Việt Nam`;
+  }
+  return clean;
 }
 
 /** Shift all dated records by the start-date delta, preserving times and historical amounts. */

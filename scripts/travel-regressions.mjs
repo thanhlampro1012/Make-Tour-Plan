@@ -2,10 +2,11 @@
 import assert from 'node:assert/strict';
 import {
   MAX_BACKUP_BYTES, MAX_MAP_URL_LENGTH, MAX_STATE_BYTES,
-  actualAmount, addDays, backupSchema, bookingBudget, bookingSchema, copyDay,
-  createTrip, dayList, duration, exportICS, getTravelers, mapsUrl, normalizeSearch,
-  plannedAmount, routeSegments, routeStops, sampleTrip, settleExpenses,
-  shiftTripDates, summarize, toggleActivityDone, tripSchema, warnings,
+  actualAmount, addDays, backupSchema, bookingBudget, bookingSchema, cascadeShiftActivities, copyDay,
+  createTrip, dayList, duration, exportICS, formatHeroDestination, formatSettlementSlip, getTravelers,
+  isTransferSettled, mapsUrl, normalizeSearch, plannedAmount, routeSegments, routeStops, sampleTrip,
+  settleExpenses, shiftTripDates, summarize, toggleActivityDone, toggleSettledTransfer, transferKey,
+  tripSchema, warnings,
 } from '../lib/travel.ts';
 
 const results = [];
@@ -264,6 +265,75 @@ test('Compact UTF-8 backup guard is atomic at the byte limit, including Unicode'
 test('Unsafe aggregate money is rejected before integer settlement can overflow', () => {
   const trip = { ...base, people: 100, travelers: [], expenses: Array.from({ length: 100 }, (_, index) => expense({ id: `overflow-${index}`, cost: 1e12, actualCost: 1e12, perPerson: true, actualPeople: 100 })) };
   assert.equal(tripSchema.safeParse(trip).success, false);
+});
+
+test('Hero destination only appends Vietnam suffix for Vietnamese destinations in Vietnam timezone', () => {
+  assert.equal(formatHeroDestination('Đà Lạt, Lâm Đồng', 'Asia/Ho_Chi_Minh'), 'Đà Lạt, Lâm Đồng, Việt Nam');
+  assert.equal(formatHeroDestination('Hà Nội, Việt Nam', 'Asia/Ho_Chi_Minh'), 'Hà Nội, Việt Nam');
+  assert.equal(formatHeroDestination('Tokyo', 'Asia/Ho_Chi_Minh'), 'Tokyo');
+  assert.equal(formatHeroDestination('Bangkok', 'Asia/Ho_Chi_Minh'), 'Bangkok');
+  assert.equal(formatHeroDestination('Paris', 'Europe/Paris'), 'Paris');
+  assert.equal(formatHeroDestination('Đà Lạt', 'Asia/Tokyo'), 'Đà Lạt');
+});
+
+test('Cascade time shift moves subsequent same-day stops, preserves durations, and clamps cleanly to 23:59', () => {
+  const trip = {
+    ...base,
+    activities: [
+      activity({ id: 'early', date: '2026-12-31', startTime: '08:00', endTime: '09:00' }),
+      activity({ id: 'anchor', date: '2026-12-31', startTime: '10:00', endTime: '11:15' }),
+      activity({ id: 'later', date: '2026-12-31', startTime: '23:15', endTime: '23:45' }),
+      activity({ id: 'flex', date: '2026-12-31', startTime: '', endTime: '' }),
+      activity({ id: 'next-day', date: '2027-01-01', startTime: '10:00', endTime: '11:00' }),
+    ],
+  };
+  const before = JSON.stringify(trip);
+  const res = cascadeShiftActivities(trip, 'anchor', 30);
+  assert.equal(JSON.stringify(trip), before, 'Input trip must not be mutated');
+  const byId = Object.fromEntries(res.trip.activities.map(a => [a.id, a]));
+  assert.equal(byId.early.startTime, '08:00');
+  assert.equal(byId.anchor.startTime, '10:30');
+  assert.equal(byId.anchor.endTime, '11:45');
+  assert.equal(duration(byId.anchor), 75);
+  assert.equal(byId.later.startTime, '23:29');
+  assert.equal(byId.later.endTime, '23:59');
+  assert.equal(duration(byId.later), 30);
+  assert.deepEqual(res.clampedIds, ['later']);
+  assert.equal(byId.flex.startTime, '');
+  assert.equal(byId['next-day'].startTime, '10:00');
+  assert.equal(tripSchema.safeParse(res.trip).success, true);
+  assert.throws(() => cascadeShiftActivities(trip, 'flex', 15), /linh hoạt/);
+  assert.throws(() => cascadeShiftActivities(trip, 'missing', 15), /Không tìm thấy/);
+  assert.throws(() => cascadeShiftActivities(trip, 'anchor', 0), /khác 0/);
+});
+
+test('Settled transfer toggles persist safely and Zalo settlement slip formats cleanly', () => {
+  const trip = {
+    ...base,
+    expenses: [
+      expense({ id: 'e1', actualCost: 900_000, paidBy: 'Lâm' }),
+      expense({ id: 'e2', actualCost: 150_000, paidBy: '' }),
+    ],
+  };
+  const settlement = settleExpenses(trip);
+  assert.equal(settlement.transfers.length, 2);
+  const first = settlement.transfers[0];
+  assert.equal(isTransferSettled(trip, first), false);
+  const paid = toggleSettledTransfer(trip, first);
+  assert.equal(isTransferSettled(paid, first), true);
+  assert.equal(backupSchema.safeParse({ version: 1, trips: [paid] }).success, true);
+  // Changing transfer amount invalidates old settled checkmark
+  assert.equal(isTransferSettled(paid, { ...first, amount: first.amount + 10_000 }), false);
+  assert.equal(transferKey(first), `${normalizeSearch(first.from)}->${normalizeSearch(first.to)}:${first.amount}`);
+  const slip = formatSettlementSlip(paid);
+  assert.ok(slip.includes('PHIẾU CHIA TIỀN'));
+  assert.ok(slip.includes(`☑ ${first.from} → ${first.to}`));
+  assert.ok(slip.includes('(Đã thanh toán)'));
+  assert.ok(slip.includes(`☐ ${settlement.transfers[1].from} → ${settlement.transfers[1].to}`));
+  assert.ok(slip.includes('chưa gán người thanh toán'));
+  const unpaid = toggleSettledTransfer(paid, first);
+  assert.equal(isTransferSettled(unpaid, first), false);
+  assert.equal(unpaid.settledTransfers, undefined);
 });
 
 console.log(JSON.stringify({ passed: true, count: results.length, tests: results }, null, 2));

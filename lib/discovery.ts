@@ -1,11 +1,34 @@
 import data from "./suggestions-data.json";
 import { type Activity, type Category, type Place, addDays, uid } from "./travel";
 
+export interface SuggestionReview {
+  date: string;
+  url: string;
+  summary: string;
+  caveat: string;
+}
+
 export interface Suggestion {
   id:string; name:string; city:string; category:Category; address:string; description:string;
   vibes:string[]; indoor:boolean; visitMinutes:number; budgetMin:number|null; budgetMax:number|null;
   bestTime:string; tips:string; sourceUrl:string; sourceLabel:string; checkedAt:string; mapsQuery:string;
+  area?:string; effort?:"easy"|"high"; plannerCost?:number; plannerMinutes?:number; review?:SuggestionReview|null;
 }
+
+export interface PlannerPlace {
+  id: string;
+  city: string;
+  name: string;
+  type: "visit" | "food" | "coffee";
+  cost: number;
+  minutes: number;
+  area: string;
+  address: string;
+  effort: "easy" | "high";
+  sourceUrl: string;
+  review: SuggestionReview | null;
+}
+
 export const suggestions: Suggestion[] = data.places as Suggestion[];
 export const discoveryMeta = data.meta;
 export const discoveryCities = Array.from(new Set(suggestions.map(p=>p.city)));
@@ -15,8 +38,25 @@ export const dayIdeas = [
   {id:"slow-morning",title:"Sài Gòn một sáng thật chậm",city:"TP.HCM",description:"Lướt sách, chụp vài tấm ảnh và dành thời gian ngồi cà phê.",startTime:"09:00",ids:["hcm-duong-sach","hcm-buu-dien","hcm-cong-ho-con-rua"]},
   {id:"sea-afternoon",title:"Một chiều gần biển",city:"Vũng Tàu",description:"Ghé bảo tàng trước, đi dạo khu Bãi Trước sau. Có thể thêm bữa tối theo khẩu vị.",startTime:"14:00",ids:["vt-bao-tang","vt-bai-truoc"]},
   {id:"dalat-morning",title:"Gặp Đà Lạt buổi sáng",city:"Đà Lạt",description:"Bắt đầu ở ga, dạo quảng trường rồi tự chọn một quán ăn gần đó.",startTime:"09:00",ids:["dl-ga-da-lat","dl-lam-vien"]},
+  {id:"hanoi-old-quarter",title:"Một buổi phố cổ Hà Nội",city:"Hà Nội",description:"Dạo quanh hồ Hoàn Kiếm, ăn phở nóng và dừng chân uống cà phê trứng.",startTime:"08:30",ids:["mt-0-0","mt-0-3","mt-0-5"]},
+  {id:"danang-highlights",title:"Sáng văn hóa, chiều gần biển",city:"Đà Nẵng",description:"Xem điêu khắc Chăm trong nhà, ăn mì Quảng rồi dạo biển Mỹ Khê lúc mát.",startTime:"09:00",ids:["dn-bao-tang-cham","mt-1-3","dn-my-khe"]},
 ] as const;
 export function suggestedCost(p:Suggestion):number {return p.budgetMin===null||p.budgetMax===null?0:Math.round((p.budgetMin+p.budgetMax)/2/5000)*5000;}
+export function toPlannerPlaces(items: readonly Suggestion[] = suggestions): PlannerPlace[] {
+  return items.map((p) => ({
+    id: p.id,
+    city: p.city,
+    name: p.name,
+    type: p.category === "food" || p.category === "coffee" ? p.category : "visit",
+    cost: p.plannerCost ?? suggestedCost(p),
+    minutes: p.plannerMinutes ?? p.visitMinutes,
+    area: p.area || p.city,
+    address: p.address,
+    effort: p.effort ?? "easy",
+    sourceUrl: p.sourceUrl,
+    review: p.review ?? null,
+  }));
+}
 export function suggestionNotes(p:Suggestion):string {
   return `${p.description}\n\n${p.tips}\n\nGợi ý xếp lịch: ${p.bestTime}. Thời lượng và chi phí là dự trù, không phải giá/giờ mở cửa trực tiếp.\nNguồn: ${p.sourceLabel} · đối chiếu ${p.checkedAt}: ${p.sourceUrl}`;
 }

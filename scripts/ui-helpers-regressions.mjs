@@ -1,14 +1,36 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const compiled = await build({ stdin: { contents: 'export * from "./lib/trip-actions.ts";export * from "./lib/trip-exports.ts";export {tripSchema,activitySchema,summarize,settleExpenses,actualAmount,plannedAmount,getTravelers} from "./lib/travel.ts";', resolveDir:root, loader:'ts'}, bundle:true, platform:'node', format:'esm', write:false, logLevel:'silent' });
+const compiled = await build({
+  stdin: {
+    contents: 'export * from "./lib/trip-actions.ts";export * from "./lib/trip-exports.ts";export {tripSchema,activitySchema,sampleTrip,summarize,settleExpenses,actualAmount,plannedAmount,getTravelers,toggleSettledTransfer,isTransferSettled} from "./lib/travel.ts";export {accountStore} from "./pages/firebase-data.ts";',
+    resolveDir: root,
+    loader: 'ts',
+  },
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+  logLevel: 'silent',
+  plugins: [{
+    name: 'firestore-stub',
+    setup(buildCtx) {
+      buildCtx.onResolve({ filter: /^firebase\/firestore$/ }, args => ({ path: args.path, namespace: 'stub' }));
+      buildCtx.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({
+        loader: 'js',
+        contents: 'export function doc(){return {};} export function onSnapshot(){return ()=>{};} export async function runTransaction(){throw new Error("Unexpected transaction");}',
+      }));
+    },
+  }],
+});
 const m = await import('data:text/javascript;base64,' + Buffer.from(compiled.outputFiles[0].text).toString('base64'));
 const clone = structuredClone;
 const results = [];
-function test(name, body) { try { body(); results.push({name, ok:true}); console.log(`PASS ${name}`); } catch (error) { results.push({name, ok:false}); console.error(`FAIL ${name}: ${error.message}`); } }
+async function test(name, body) { try { await body(); results.push({name, ok:true}); console.log(`PASS ${name}`); } catch (error) { results.push({name, ok:false}); console.error(`FAIL ${name}: ${error.message}`); } }
 function activity(overrides={}) { return {id:'a-legacy',date:'2026-12-31',startTime:'23:00',endTime:'00:30',endNextDay:true,title:'Điểm ghé',category:'food',place:'Quán',address:'Địa chỉ',transport:'Đi bộ',travelMinutes:15,cost:20,actualCost:10,perPerson:true,status:'done',notes:'Ghi chú',bookingId:'',url:'https://example.test/place',priority:'must',backup:'Phương án B',paidBy:'  lÂm ',previousStatus:'booked',...overrides}; }
 function trip() {
   return m.tripSchema.parse({id:'trip',title:'Chuyến đi cuối năm',destination:'TP.HCM',startDate:'2026-12-31',endDate:'2027-01-02',people:2,budget:10000,timezone:'Asia/Ho_Chi_Minh',notes:'Ghi chú chuyến đi',sample:false,travelers:['Lâm','Vy'],
@@ -21,7 +43,7 @@ function trip() {
   });
 }
 
-test('metadata edit snapshots legacy actuals, keeps existing snapshots and zero/null distinct', () => {
+await test('metadata edit snapshots legacy actuals, keeps existing snapshots and zero/null distinct', () => {
   const old=trip(), oldBefore=clone(old), draft={...clone(old),people:4,travelersText:'Thành Lâm\nHà Vy\nMinh\nAn',shiftAll:false}, draftBefore=clone(draft);
   const next=m.tripSchema.parse(m.prepareTripEdit(old,draft));
   assert.equal(m.summarize(old).spent,420);
@@ -48,7 +70,7 @@ test('metadata edit snapshots legacy actuals, keeps existing snapshots and zero/
   assert.equal(again.expenses[0].paidBy,'Hà Vy');
 });
 
-test('stale metadata form keeps the latest collections and future model fields', () => {
+await test('stale metadata form keeps the latest collections and future model fields', () => {
   const baseline=trip(), latest=clone(baseline), draft={...clone(baseline),title:'Tên nhập trong cửa sổ đang mở'};
   latest.activities=[activity({id:'a-remote',actualCost:123,actualPeople:2,notes:'Hoạt động mới từ tab khác'})];
   latest.expenses=[{...baseline.expenses[0],id:'e-remote',actualCost:456,actualPeople:2,notes:'Chi tiêu mới'}];
@@ -69,7 +91,7 @@ test('stale metadata form keeps the latest collections and future model fields',
   assert.equal(withoutBaseline.title,draft.title); assert.deepEqual(withoutBaseline.futureCollection,latest.futureCollection); assert.equal(withoutBaseline.activities[0].id,'a-remote');
 });
 
-test('three-way metadata merge retains untouched remote fields and accepts matching edits', () => {
+await test('three-way metadata merge retains untouched remote fields and accepts matching edits', () => {
   const baseline=trip(), latest={...clone(baseline),budget:20000,notes:'Ghi chú mới từ xa',destination:'Đà Lạt',timezone:'Asia/Tokyo',people:3,travelers:['Lâm','Vy','An']};
   const draft={...clone(baseline),title:'  Tên chung mới  ',travelersText:'Lâm\nVy',shiftAll:false};
   const next=m.tripSchema.parse(m.prepareTripEdit(latest,draft,baseline));
@@ -83,7 +105,7 @@ test('three-way metadata merge retains untouched remote fields and accepts match
   assert.deepEqual(m.prepareTripEdit(remotelyNamed,{...clone(unnamed),title:'Đổi tên',travelersText:''},unnamed).travelers,['Lâm','Vy']);
 });
 
-test('divergent same-field metadata edits fail atomically with a readable conflict', () => {
+await test('divergent same-field metadata edits fail atomically with a readable conflict', () => {
   const baseline=trip(), latest={...clone(baseline),title:'Tên từ xa',budget:22000}, draft={...clone(baseline),title:'Tên ở đây',budget:33000};
   const snapshots=[baseline,latest,draft].map(value=>clone(value));
   assert.throws(()=>m.prepareTripEdit(latest,draft,baseline),error=>/tên chuyến đi/.test(error.message)&&/ngân sách/.test(error.message)&&/phiên khác/.test(error.message));
@@ -92,7 +114,7 @@ test('divergent same-field metadata edits fail atomically with a readable confli
   assert.throws(()=>m.prepareTripEdit(names,{...clone(baseline),travelersText:'Lâm mới\nVy'},baseline),/tên người đi cùng/);
 });
 
-test('deleted and mismatched baseline trips cannot be resurrected by stale forms', () => {
+await test('deleted and mismatched baseline trips cannot be resurrected by stale forms', () => {
   const baseline=trip(), draft={...clone(baseline),title:'Tên chưa lưu'};
   assert.throws(()=>m.prepareTripEdit(undefined,draft,baseline),/đã bị xóa/);
   assert.throws(()=>m.prepareTripEdit(baseline,{...draft,id:'another-trip'},baseline),/không còn khớp/);
@@ -101,7 +123,7 @@ test('deleted and mismatched baseline trips cannot be resurrected by stale forms
   assert.equal(created.id,baseline.id);assert.equal(created.title,draft.title);assert.equal(created.activities.length,draft.activities.length);
 });
 
-test('stale date form shifts the latest records once and leaves unrelated latest fields intact', () => {
+await test('stale date form shifts the latest records once and leaves unrelated latest fields intact', () => {
   const baseline=trip(), latest=clone(baseline), draft={...clone(baseline),startDate:'2027-01-02',endDate:'2027-01-04',shiftAll:true};
   latest.activities.push(activity({id:'a-added-later',date:'2027-01-03',actualCost:null,status:'planned'}));
   latest.bookings.push({...latest.bookings[0],id:'b-added-later',date:'2027-01-04'});
@@ -117,7 +139,7 @@ test('stale date form shifts the latest records once and leaves unrelated latest
   assert.equal(keep.activities.find(a=>a.id==='a-added-later').date,'2027-01-03');assert.deepEqual(keep.dayNotes,latest.dayNotes);
 });
 
-test('payer attribution survives middle deletion, reorder, normalized names and true rename', () => {
+await test('payer attribution survives middle deletion, reorder, normalized names and true rename', () => {
   const old=trip(); old.people=3; old.travelers=['Lâm','Vy','An']; old.activities=[]; old.bookings=[];
   old.expenses=['  lÂm ','Vy','An'].map((paidBy,i)=>({id:`e-${i}`,title:'Khoản chi',category:'other',cost:0,actualCost:(i+1)*100,perPerson:false,paidBy,notes:''}));
   const removed=m.tripSchema.parse(m.prepareTripEdit(old,{...clone(old),people:2,travelersText:'Lâm\nAn'}));
@@ -133,7 +155,7 @@ test('payer attribution survives middle deletion, reorder, normalized names and 
   assert.equal(named.expenses[0].paidBy,'Vy');
 });
 
-test('date edit does not move records unless shiftAll, then shifts every dated record equally', () => {
+await test('date edit does not move records unless shiftAll, then shifts every dated record equally', () => {
   const old=trip(), before=clone(old);
   const keep=m.tripSchema.parse(m.prepareTripEdit(old,{...clone(old),startDate:'2027-01-02',endDate:'2027-01-04',shiftAll:false}));
   assert.equal(keep.activities[0].date,'2026-12-31'); assert.equal(keep.bookings[0].date,'2027-01-01'); assert.deepEqual(keep.dayNotes,old.dayNotes);
@@ -148,7 +170,7 @@ test('date edit does not move records unless shiftAll, then shifts every dated r
   assert.throws(()=>m.prepareTripEdit(old,{...clone(old),shiftAll:true,startDate:'2027-02-30'}));
 });
 
-test('duplicate uses current unsaved draft and clears all payment, booking and completion history', () => {
+await test('duplicate uses current unsaved draft and clears all payment, booking and completion history', () => {
   const draft=activity({title:'Tên mới chưa lưu',date:'2027-01-05',notes:'Nội dung vừa gõ',cost:12345,actualCost:999,actualPeople:4,bookingId:'booking'}), before=clone(draft);
   const copy=m.activitySchema.parse(m.duplicateActivity(draft));
   assert.notEqual(copy.id,draft.id); assert.equal(copy.title,'Tên mới chưa lưu (bản sao)'); assert.equal(copy.notes,draft.notes); assert.equal(copy.date,draft.date); assert.equal(copy.cost,12345);
@@ -157,7 +179,7 @@ test('duplicate uses current unsaved draft and clears all payment, booking and c
   assert.throws(()=>m.duplicateActivity({...draft,endTime:'22:00',endNextDay:false}));
 });
 
-test('booking-to-activity uses one-hour rollover and zero additional cost', () => {
+await test('booking-to-activity uses one-hour rollover and zero additional cost', () => {
   const b=trip().bookings[0], a=m.activitySchema.parse({id:'from-booking',...m.activityFromBooking(b)});
   assert.equal(a.startTime,'23:30'); assert.equal(a.endTime,'00:30'); assert.equal(a.endNextDay,true); assert.equal(a.status,'booked'); assert.equal(a.bookingId,b.id); assert.equal(a.cost,0); assert.equal(a.actualCost,null);
 });
@@ -182,7 +204,7 @@ function assertPassiveHTML(audit) {
   }
 }
 
-test('offline HTML escapes field/URL injection and has no scripts or external assets', () => {
+await test('offline HTML escapes field/URL injection and has no scripts or external assets', () => {
   const t=trip(), payload='</title><img src=x onerror="alert(1)"><script>alert(2)</script><p data-x=" & \'', link='https://example.test/booking?label="x"&tag=<y>&quote=\'';
   t.title=payload; t.destination=payload; t.notes=payload; t.dayNotes[t.startDate]=payload;
   Object.assign(t.activities[0],{title:payload,place:payload,address:payload,notes:payload,backup:payload,transport:payload});
@@ -199,7 +221,7 @@ test('offline HTML escapes field/URL injection and has no scripts or external as
   assert.ok(audit.tags.some(([tag,attrs])=>tag==='a'&&attrs.href.startsWith('https://www.google.com/maps/')));
 });
 
-test('offline export omits unsafe link protocols even if caller bypasses validation', () => {
+await test('offline export omits unsafe link protocols even if caller bypasses validation', () => {
   for (const url of ['javascript:alert(1)','JaVaScRiPt:alert(1)','data:text/html,<script>alert(1)</script>','//example.test/a','file:///tmp/private',' https://example.test/a','https://example.test/a\n']) {
     const t=trip();t.bookings[0].url=url;
     const audit=parseHTML(m.exportOfflineHTML(t));
@@ -210,13 +232,98 @@ test('offline export omits unsafe link protocols even if caller bypasses validat
   assertPassiveHTML(parseHTML(m.exportOfflineHTML(t)));
 });
 
-test('short share text includes only itinerary fields and leaves confidential sections out', () => {
+await test('short share text includes only itinerary fields and leaves confidential sections out', () => {
   const t=trip();t.activities[0].notes='PRIVATE-ACTIVITY-NOTE';t.activities[0].backup='PRIVATE-BACKUP';t.notes='PRIVATE-TRIP-NOTE';t.expenses[0].notes='PRIVATE-EXPENSE-NOTE';t.activities[0].url='https://example.test/PRIVATE-ACTIVITY-URL';
   const before=clone(t), text=m.exportTripText(t);
   for (const token of ['PRIVATE-REFERENCE','PRIVATE-PHONE','PRIVATE-BOOKING-NOTE','PRIVATE-PLACE-NOTE','SAVED-PRIVATE-ADDRESS','PRIVATE-CHECKLIST','PRIVATE-ASSIGNEE','PRIVATE-DAY-NOTE','PRIVATE-ACTIVITY-NOTE','PRIVATE-BACKUP','PRIVATE-TRIP-NOTE','PRIVATE-EXPENSE-NOTE','PRIVATE-ACTIVITY-URL']) assert.ok(!text.includes(token),token);
   for (const expected of [t.title,t.destination,t.activities[0].title,t.activities[0].place,t.activities[0].address,t.timezone,'23:00–00:30 (+1 ngày)']) assert.ok(text.includes(expected),expected);
   assert.ok(!text.includes('₫')&&!text.includes('Ngân sách'));
   assert.deepEqual(t,before);
+});
+
+await test('mergeGuestTrips clones edited guest trips that share an existing account ID instead of dropping them', () => {
+  const accountSample = m.sampleTrip();
+  const editedGuestSample = { ...clone(accountSample), notes: 'Khách đã sửa lịch Đà Lạt trên máy' };
+  const brandNewGuest = { ...clone(accountSample), id: 'guest-unique-trip', title: 'Chuyến đi Phú Quốc' };
+  const identicalGuest = clone(accountSample);
+
+  const mergedEdited = m.mergeGuestTrips([accountSample], [editedGuestSample, brandNewGuest]);
+  assert.equal(mergedEdited.length, 2);
+  assert.notEqual(mergedEdited[0].id, accountSample.id);
+  assert.equal(mergedEdited[0].sample, false);
+  assert.equal(mergedEdited[0].notes, editedGuestSample.notes);
+  assert.ok(mergedEdited[0].title.includes('(từ máy này)'));
+  // Booking links remapped to new IDs cleanly
+  const linkedAct = mergedEdited[0].activities.find(a => a.bookingId);
+  assert.ok(linkedAct && mergedEdited[0].bookings.some(b => b.id === linkedAct.bookingId));
+  assert.equal(mergedEdited[1].id, 'guest-unique-trip');
+  assert.equal(m.mergeGuestTrips([accountSample], [identicalGuest]).length, 0);
+});
+
+await test('prepareTripEdit remaps settledTransfers when a traveler is renamed', () => {
+  const old = trip();
+  old.activities = [];
+  old.bookings = [];
+  old.expenses = [{ id: 'e1', title: 'Ăn tối', category: 'food', cost: 200, actualCost: 200, perPerson: false, paidBy: 'Lâm', notes: '' }];
+  const settled = m.toggleSettledTransfer(old, { from: 'Vy', to: 'Lâm', amount: 100 });
+  const renamed = m.tripSchema.parse(m.prepareTripEdit(settled, { ...clone(settled), travelersText: 'Thành Lâm\nHà Vy' }));
+  assert.equal(m.isTransferSettled(renamed, { from: 'Hà Vy', to: 'Thành Lâm', amount: 100 }), true);
+});
+
+await test('firebase accountStore returns HTTP 400 JSON instead of throwing on malformed or invalid PUT payloads', async () => {
+  const fakeAuth = { currentUser: { uid: 'u1' } };
+  const fakeDb = {};
+  const store = m.accountStore(fakeDb, fakeAuth, 'u1');
+  const headers = { 'X-Expected-User-Id': 'u1' };
+  const badJson = await store.fetcher('/api/trips', { method: 'PUT', headers, body: '{not-json' });
+  assert.equal(badJson.status, 400);
+  assert.ok((await badJson.json()).error);
+  const badArray = await store.fetcher('/api/trips', { method: 'PUT', headers, body: '[]' });
+  assert.equal(badArray.status, 400);
+  const badRev = await store.fetcher('/api/trips', { method: 'PUT', headers, body: JSON.stringify({ revision: -1, trips: [] }) });
+  assert.equal(badRev.status, 400);
+  const badTrip = await store.fetcher('/api/trips', { method: 'PUT', headers, body: JSON.stringify({ revision: 0, trips: [{ id: 'bad' }] }) });
+  assert.equal(badTrip.status, 400);
+});
+
+await test('Rainy-Day Swap converts outdoor activities into backup/indoor options losslessly and preserves completed or indoor stops', () => {
+  const sample = m.sampleTrip();
+  const before = clone(sample);
+  const day1 = m.applyRainyDaySwap(sample, '2026-12-04');
+  assert.deepEqual(sample, before, 'Input trip must stay immutable for 1-click Undo');
+  assert.equal(m.tripSchema.safeParse(day1.trip).success, true);
+  assert.ok(day1.swapped.length >= 2, 'Da Lat day 1 should swap outdoor lake and square');
+  const lakeAfter = day1.trip.activities.find(a => a.id === 'sample-lake');
+  const squareAfter = day1.trip.activities.find(a => a.id === 'sample-square');
+  const coffeeAfter = day1.trip.activities.find(a => a.id === 'sample-coffee-1');
+  assert.ok(lakeAfter.title.startsWith('[Trời mưa]'));
+  assert.ok(lakeAfter.backup.includes('Hồ Xuân Hương'));
+  assert.ok(squareAfter.title.startsWith('[Trời mưa]'));
+  assert.equal(coffeeAfter.title, before.activities.find(a => a.id === 'sample-coffee-1').title, 'Indoor coffee must not be swapped');
+  // Day 2 generic backup swaps into a curated indoor Đà Lạt suggestion
+  const day2 = m.applyRainyDaySwap(sample, '2026-12-05');
+  assert.ok(day2.swapped.some(x => x.id === 'sample-garden'));
+  const gardenAfter = day2.trip.activities.find(a => a.id === 'sample-garden');
+  assert.ok(gardenAfter.title.startsWith('[Trời mưa]'));
+  assert.ok(gardenAfter.address.includes('Đà Lạt'));
+  // Re-running on already swapped day is a no-op for already swapped items
+  const emptyDay = m.applyRainyDaySwap({ ...sample, activities: [sample.activities.find(a => a.id === 'sample-coffee-1')] }, '2026-12-04');
+  assert.equal(emptyDay.swapped.length, 0);
+});
+
+await test('Source checks: Google redirect fallback, add-plan effect deps, sign-out guard, and RouteCard day selector', () => {
+  const googleSrc = readFileSync(path.join(root, 'pages/google-account.tsx'), 'utf8');
+  assert.ok(googleSrc.includes('signInWithRedirect') && googleSrc.includes('getRedirectResult'));
+  assert.ok(googleSrc.includes('auth/popup-blocked') && googleSrc.includes('auth/operation-not-supported-in-this-environment'));
+  const appSrc = readFileSync(path.join(root, 'app/travel-app.tsx'), 'utf8');
+  assert.ok(appSrc.includes('}, [standalone, store.ready]);'), 'add-plan useEffect must have dependency array');
+  assert.ok(appSrc.includes('store.status === "error" || store.status === "conflict"'), 'Sign-out warning on error/conflict');
+  assert.ok(appSrc.includes('mergeGuestTrips(store.trips, guest)'));
+  assert.ok(appSrc.includes('allDays={allDays}'));
+  assert.ok(appSrc.includes('Đổi lịch trời mưa'));
+  const toolsSrc = readFileSync(path.join(root, 'app/trip-tools.tsx'), 'utf8');
+  assert.ok(toolsSrc.includes('Chọn ngày xem tuyến'));
+  assert.ok(toolsSrc.includes('Chép phiếu chia tiền'));
 });
 
 const failed=results.filter(r=>!r.ok);

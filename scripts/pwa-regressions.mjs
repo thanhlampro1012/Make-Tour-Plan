@@ -1,20 +1,32 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+const readBin=path=>readFileSync(new URL("../"+path,import.meta.url));
 for(const name of ["sw.js","register-sw.js","manifest.webmanifest","app-icon.svg"])
  assert.equal(read("docs/"+name),read("public/"+name),name+" source/build mismatch");
+for(const icon of ["icons/icon-180.png","icons/icon-192.png","icons/icon-512.png"]){
+ const built=readBin("docs/"+icon),src=readBin("public/"+icon);
+ assert.deepEqual(built,src,icon+" source/build mismatch");
+ assert.deepEqual([...built.subarray(0,4)],[0x89,0x50,0x4e,0x47],icon+" must be a valid PNG");
+}
+const assetFiles=readdirSync(new URL("../docs/assets/",import.meta.url));
+assert.equal(assetFiles.filter(f=>/\.(?:ttf|woff2?)$/i.test(f)).length,0,"docs/assets must not contain duplicate bundled fonts");
+const fontFiles=readdirSync(new URL("../docs/fonts/",import.meta.url)).filter(f=>/\.ttf$/i.test(f));
+assert.equal(fontFiles.length,4,"docs/fonts should ship exactly one clean set of 4 font files");
 const manifest=JSON.parse(read("docs/manifest.webmanifest"));
 assert.equal(manifest.scope,"/Make-Tour-Plan/");
 assert.equal(manifest.start_url,"/Make-Tour-Plan/");
 assert.equal(manifest.display,"standalone");
 assert(manifest.icons.some(x=>x.type==="image/svg+xml"));
+assert(manifest.icons.some(x=>x.type==="image/png"&&x.sizes==="192x192"&&x.src==="/Make-Tour-Plan/icons/icon-192.png"));
+assert(manifest.icons.some(x=>x.type==="image/png"&&x.sizes==="512x512"&&x.src==="/Make-Tour-Plan/icons/icon-512.png"));
 const html=read("docs/index.html");
 assert(html.includes("Content-Security-Policy"),"Pages must ship CSP");
 assert(html.includes("script-src 'self'"),"CSP must restrict scripts");
 assert(html.includes("connect-src 'self' https://api.github.com"),"CSP must allow Gist API and block other connections");
-for(const p of ["manifest.webmanifest","app-icon.svg","register-sw.js"])
+for(const p of ["manifest.webmanifest","app-icon.svg","icons/icon-180.png","fonts/fonts.css","register-sw.js"])
  assert(html.includes("/Make-Tour-Plan/"+p),"HTML missing "+p);
 const sw=read("docs/sw.js");
 const events=new Map(),calls=[];
@@ -52,13 +64,15 @@ const self={location:{origin},clients:{async claim(){}},async skipWaiting(){},
 vm.runInNewContext(sw,{self,caches,fetch:fakeFetch,URL,Set,Error,Promise,Response:{error(){return new FakeResponse("failed",{ok:false})}}},{filename:"sw.js",timeout:2000});
 async function lifecycle(event){const waits=[];events.get(event)({waitUntil(p){waits.push(p)}});await Promise.all(waits)}
 await lifecycle("install");
-const cache=await caches.open("make-tour-plan-shell-v1");
+const cache=await caches.open("make-tour-plan-shell-v2");
 assert((await cache.match(root+"index.html")),"offline entry precached");
 assert((await cache.match(root+"assets/app-abc.js")),"built JS asset precached");
 assert((await cache.match(root+"cloud-sync.js")),"unversioned cloud sync asset precached");
 saved.set("make-tour-plan-shell-obsolete",new Map());
+saved.set("sibling-app-v1",new Map());
 await lifecycle("activate");
 assert(!saved.has("make-tour-plan-shell-obsolete"),"old static caches must be purged");
+assert(saved.has("sibling-app-v1"),"sibling app caches on shared origin must stay intact");
 async function dispatch(url,{mode="same-origin",method="GET"}={}){
  let output;events.get("fetch")({request:{url,mode,method},respondWith(result){output=result}});
  return output?await output:undefined;

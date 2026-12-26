@@ -1,7 +1,7 @@
 /* Offline cache only for same-origin static GitHub Pages assets; never user data or external APIs. */
-const ROOT="/Make-Tour-Plan/",NAME="make-tour-plan-shell-v1",SHELL=ROOT+"index.html";
+const ROOT="/Make-Tour-Plan/",NAME="make-tour-plan-shell-v2",SHELL=ROOT+"index.html";
 const ASSET=/\.(?:js|css|svg|png|jpe?g|webp|woff2?|ttf|webmanifest)$/i;
-const BASIC=["manifest.webmanifest","app-icon.svg","favicon.svg","smart-planner.js","smart-planner.css","cloud-sync.js","cloud-sync.css","register-sw.js","fonts/fonts.css","trip-hero.jpg"].map(p=>ROOT+p);
+const BASIC=["manifest.webmanifest","app-icon.svg","favicon.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","smart-planner.js","smart-planner.css","cloud-sync.js","cloud-sync.css","register-sw.js","fonts/fonts.css","fonts/BeVietnamPro-Regular.ttf","fonts/BeVietnamPro-Medium.ttf","fonts/BeVietnamPro-SemiBold.ttf","fonts/BeVietnamPro-Bold.ttf","trip-hero.jpg"].map(p=>ROOT+p);
 self.addEventListener("install",e=>e.waitUntil((async()=>{
  const cache=await caches.open(NAME),html=await fetch(SHELL,{cache:"reload"});
  if(!html.ok)throw Error("App entry unavailable");
@@ -20,7 +20,7 @@ self.addEventListener("fetch",e=>{
  const req=e.request,u=new URL(req.url);
  if(req.method!=="GET"||u.origin!==self.location.origin||!u.pathname.startsWith(ROOT)||u.pathname.includes("/api/"))return;
  if(req.mode==="navigate"){
-  e.respondWith((async()=>{try{const r=await fetch(req);if(r.ok)await(await caches.open(NAME)).put(SHELL,r.clone());return r}catch{return(await caches.match(SHELL))||Response.error()}})());
+  e.respondWith((async()=>{const c=await caches.open(NAME);try{const r=await fetch(req);if(r.ok)await c.put(SHELL,r.clone());return r}catch{return(await c.match(SHELL))||Response.error()}})());
  }else if(ASSET.test(u.pathname)){
   e.respondWith((async()=>{
    const c=await caches.open(NAME);

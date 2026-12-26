@@ -71,13 +71,22 @@ async function call(method, user, body, options = {}) {
     if (!options.omitExpectedIdentity) headers.set('x-expected-user-id', options.expectedUser ?? user);
   }
   if (method === 'PUT') {
-    headers.set('content-type', 'application/json');
+    if (!options.omitContentType) headers.set('content-type', options.contentType ?? 'application/json');
     headers.set('origin', options.origin ?? 'https://travel.test');
   }
-  const request = new Request('https://travel.test/api/trips', {
-    method, headers,
-    ...(method === 'PUT' ? { body: options.raw ?? JSON.stringify(body) } : {}),
-  });
+  if (options.secFetchSite) headers.set('sec-fetch-site', options.secFetchSite);
+  const init = { method, headers };
+  if (method === 'PUT') {
+    if (options.stream) {
+      init.body = options.stream;
+      init.duplex = 'half';
+    } else if (options.rawBytes) {
+      init.body = options.rawBytes;
+    } else {
+      init.body = options.raw ?? JSON.stringify(body);
+    }
+  }
+  const request = new Request('https://travel.test/api/trips', init);
   const response = await headersContext.run(headers, () => method === 'GET' ? route.GET(request) : route.PUT(request));
   return { status: response.status, data: await response.json(), headers: response.headers };
 }
@@ -126,7 +135,22 @@ assert.equal(updated.revision, 2);
 await expect('Stale revision conflicts', 'PUT', 'user-a', { revision: 1, trips: [trip] }, 409);
 await expect('Duplicate initial create conflicts', 'PUT', 'user-a', { revision: 0, trips: [trip] }, 409);
 await expect('Cross-origin mutation rejected', 'PUT', 'user-a', { revision: 2, trips: [] }, 403, { origin: 'https://attacker.invalid' });
-assert.deepEqual((await call('GET', 'user-a')).data, { revision: 2, trips: [updatedTrip] });
+await expect('Sec-Fetch-Site cross-site GET rejected', 'GET', 'user-a', undefined, 403, { secFetchSite: 'cross-site' });
+await expect('Sec-Fetch-Site cross-site PUT rejected', 'PUT', 'user-a', { revision: 2, trips: [] }, 403, { secFetchSite: 'cross-site' });
+await expect('Non-JSON Content-Type rejected with 415', 'PUT', 'user-a', { revision: 2, trips: [] }, 415, { contentType: 'text/plain' });
+await expect('Missing Content-Type rejected with 415', 'PUT', 'user-a', { revision: 2, trips: [] }, 415, { omitContentType: true });
+await expect('Invalid UTF-8 byte sequence rejected with 400', 'PUT', 'user-a', undefined, 400, { rawBytes: new Uint8Array([0xff, 0xfe, 0xfd]) });
+let chunksPulled = 0;
+const oversizedStream = new ReadableStream({
+  pull(controller) {
+    chunksPulled++;
+    if (chunksPulled > 20) { controller.close(); return; }
+    controller.enqueue(new Uint8Array(512 * 1024).fill(0x61));
+  },
+});
+await expect('Streaming byte limit aborts oversized chunked request early', 'PUT', 'user-a', undefined, 413, { stream: oversizedStream });
+assert.ok(chunksPulled <= 10, `Expected streaming abort before reading all 20 chunks, pulled ${chunksPulled}`);
+assert.deepEqual((await call('GET', 'user-a', undefined, { secFetchSite: 'same-origin' })).data, { revision: 2, trips: [updatedTrip] });
 
 assert.deepEqual(await expect('Other user cannot read first user', 'GET', 'user-b', undefined, 200), { trips: null, revision: 0 });
 const otherTrip = { ...trip, title: 'Chuyến đi của người thứ hai' };

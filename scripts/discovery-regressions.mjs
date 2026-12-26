@@ -21,18 +21,30 @@ const bundle = await build({
 const m = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const data = JSON.parse(await readFile(path.join(root, 'lib/suggestions-data.json'), 'utf8'));
 const checks = [];
-function test(name, fn) { fn(); checks.push(name); console.log(`PASS ${name}`); }
+async function test(name, fn) { await fn(); checks.push(name); console.log(`PASS ${name}`); }
 const timestamp = (a, end = false) => Date.parse(`${a.date}T${end ? a.endTime : a.startTime}:00Z`) + (end && a.endNextDay ? 86400000 : 0);
 
-test('32 researched records, unique IDs and expected city coverage', () => {
-  assert.equal(m.suggestions.length, 32);
-  assert.equal(new Set(m.suggestions.map(p => p.id)).size, 32);
-  assert.equal(data.places.length, 32);
+await test('97 unified curated records across 12 Vietnamese cities, unique IDs, 12 reviews, and Smart Planner sync', async () => {
+  assert.equal(m.suggestions.length, 97);
+  assert.equal(new Set(m.suggestions.map(p => p.id)).size, 97);
+  assert.equal(data.places.length, 97);
+  assert.equal(m.discoveryCities.length, 12);
   const counts = Object.fromEntries(m.discoveryCities.map(city => [city, m.suggestions.filter(p => p.city === city).length]));
-  assert.deepEqual(counts, { 'TP.HCM': 22, 'Vũng Tàu': 4, 'Đà Lạt': 3, 'Đà Nẵng': 2, 'Hội An': 1 });
+  assert.deepEqual(counts, {
+    'TP.HCM': 26, 'Vũng Tàu': 9, 'Đà Lạt': 7, 'Đà Nẵng': 7, 'Hội An': 6,
+    'Hà Nội': 6, 'Huế': 6, 'Nha Trang': 6, 'Phú Quốc': 6, 'Sa Pa': 6, 'Ninh Bình': 6, 'Cần Thơ': 6,
+  });
+  assert.equal(m.suggestions.filter(p => p.review).length, 12);
+  for (const city of m.discoveryCities) {
+    assert.ok(m.suggestions.filter(p => p.city === city && p.indoor).length >= 3, `${city} should have >=3 indoor rainy-day options`);
+  }
+  const plannerScript = await readFile(path.join(root, 'pages/smart-planner.js'), 'utf8');
+  const match = plannerScript.match(/^const DATA=(\[.*\]);$/m);
+  assert.ok(match, 'Smart Planner must embed DATA derived from unified catalog');
+  assert.deepEqual(JSON.parse(match[1]), m.toPlannerPlaces(m.suggestions), 'Discover and Smart Planner must share one exact catalog');
 });
 
-test('required source/estimate fields and safe URL shape', () => {
+await test('required source/estimate fields and safe URL shape', () => {
   for (const p of m.suggestions) {
     for (const k of ['id','name','city','address','description','bestTime','tips','sourceUrl','sourceLabel','mapsQuery']) assert.ok(typeof p[k] === 'string' && p[k].trim(), `${p.id}: ${k}`);
     assert.ok(p.category in m.categories, `${p.id}: category`);
@@ -55,7 +67,7 @@ test('required source/estimate fields and safe URL shape', () => {
   }
 });
 
-test('all suggestions convert to strict Activity and Place schema', () => {
+await test('all suggestions convert to strict Activity and Place schema', () => {
   const ids = new Set();
   for (const p of m.suggestions) {
     const a = m.activitySchema.parse(m.suggestionActivity(p, '2026-12-31', '23:30'));
@@ -75,7 +87,7 @@ test('all suggestions convert to strict Activity and Place schema', () => {
   }
 });
 
-test('templates resolve IDs, preserve order, allow year rollover, and leave 25-minute gaps', () => {
+await test('templates resolve IDs, preserve order, allow year rollover, and leave 25-minute gaps', () => {
   for (const idea of m.dayIdeas) {
     for (const start of [idea.startTime, '23:30']) {
       const built = m.buildDayIdea(idea.ids, '2026-12-31', start);
@@ -96,7 +108,7 @@ test('templates resolve IDs, preserve order, allow year rollover, and leave 25-m
   assert.throws(() => m.buildDayIdea(first.ids, '2026-02-30', '09:00'));
 });
 
-test('activity-based youth choices are represented without closed sample venues', () => {
+await test('activity-based youth choices are represented without closed sample venues', () => {
   const activities = m.suggestions.filter(p => p.category === 'other');
   assert.equal(activities.length, 8);
   for (const tag of ['Workshop','Vận động','Giải đố','Photobooth']) assert.ok(activities.some(p => p.vibes.includes(tag)), tag);
