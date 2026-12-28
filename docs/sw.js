@@ -1,5 +1,5 @@
 /* Offline cache only for same-origin static GitHub Pages assets; never user data or external APIs. */
-const ROOT="/Make-Tour-Plan/",NAME="make-tour-plan-shell-v2",SHELL=ROOT+"index.html";
+const ROOT="/Make-Tour-Plan/",NAME="make-tour-plan-shell-v3",SHELL=ROOT+"index.html";
 const ASSET=/\.(?:js|css|svg|png|jpe?g|webp|woff2?|ttf|webmanifest)$/i;
 const BASIC=["manifest.webmanifest","app-icon.svg","favicon.svg","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","smart-planner.js","smart-planner.css","cloud-sync.js","cloud-sync.css","register-sw.js","fonts/fonts.css","fonts/BeVietnamPro-Regular.ttf","fonts/BeVietnamPro-Medium.ttf","fonts/BeVietnamPro-SemiBold.ttf","fonts/BeVietnamPro-Bold.ttf","trip-hero.jpg"].map(p=>ROOT+p);
 self.addEventListener("install",e=>e.waitUntil((async()=>{
