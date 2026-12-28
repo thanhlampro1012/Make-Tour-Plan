@@ -325,6 +325,15 @@ export const tripSchema: z.ZodType<Trip> = z.object({
       names.add(normalized);
     });
   }
+  if (trip.settledTransfers) {
+    const settledSet = new Set<string>();
+    trip.settledTransfers.forEach((entry, index) => {
+      if (settledSet.has(entry)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["settledTransfers", index], message: "Khoản thanh toán đã xác nhận bị trùng." });
+      }
+      settledSet.add(entry);
+    });
+  }
   const entries = costEntries(trip);
   const planned = entries.reduce((sum, item) => sum + item.planned, 0);
   const spent = entries.reduce((sum, item) => sum + item.spent, 0);

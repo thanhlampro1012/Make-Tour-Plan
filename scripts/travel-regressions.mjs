@@ -336,4 +336,44 @@ test('Settled transfer toggles persist safely and Zalo settlement slip formats c
   assert.equal(unpaid.settledTransfers, undefined);
 });
 
+test('settledTransfers enforces 199/200/201 boundary cap and deduplication guards', () => {
+  const makeKeys = (count) => Array.from({ length: count }, (_, i) => `member${i}->host:${(i + 1) * 1000}`);
+  // Mốc biên 199 và 200 giao dịch phải hợp lệ cả tripSchema và backupSchema
+  const at199 = { ...base, settledTransfers: makeKeys(199) };
+  assert.equal(tripSchema.safeParse(at199).success, true);
+  assert.equal(backupSchema.safeParse({ version: 1, trips: [at199] }).success, true);
+
+  const at200 = { ...base, settledTransfers: makeKeys(200) };
+  assert.equal(tripSchema.safeParse(at200).success, true);
+  assert.equal(backupSchema.safeParse({ version: 1, trips: [at200] }).success, true);
+
+  // Mốc biên 201 giao dịch phải bị chặn trần (.max(200))
+  const at201 = { ...base, settledTransfers: makeKeys(201) };
+  assert.equal(tripSchema.safeParse(at201).success, false);
+  assert.equal(backupSchema.safeParse({ version: 1, trips: [at201] }).success, false);
+
+  // Chống lặp ở schema: mảng chứa 2 key giống nhau phải bị từ chối
+  const dupAt200 = { ...base, settledTransfers: [...makeKeys(199), 'member0->host:1000'] };
+  assert.equal(tripSchema.safeParse(dupAt200).success, false);
+
+  // Chống chuỗi rỗng / vượt 300 ký tự
+  assert.equal(tripSchema.safeParse({ ...base, settledTransfers: ['   '] }).success, false);
+  assert.equal(tripSchema.safeParse({ ...base, settledTransfers: ['x'.repeat(301)] }).success, false);
+
+  // Chống lặp & dọn key cũ trong toggleSettledTransfer ngay cả khi input bị trùng lặp / chạm trần 200
+  const multiTrip = {
+    ...base,
+    expenses: [expense({ id: 'e-cap', actualCost: 900_000, paidBy: 'Lâm' })],
+  };
+  const transfers = settleExpenses(multiTrip).transfers;
+  assert.equal(transfers.length, 2);
+  const k0 = transferKey(transfers[0]);
+  const noisyTrip = { ...multiTrip, settledTransfers: [k0, k0, ...makeKeys(198)] };
+  const toggled = toggleSettledTransfer(noisyTrip, transfers[1]);
+  assert.equal(toggled.settledTransfers?.length, 2);
+  assert.equal(new Set(toggled.settledTransfers).size, toggled.settledTransfers?.length);
+  assert.equal(isTransferSettled(toggled, transfers[0]), true);
+  assert.equal(isTransferSettled(toggled, transfers[1]), true);
+});
+
 console.log(JSON.stringify({ passed: true, count: results.length, tests: results }, null, 2));
